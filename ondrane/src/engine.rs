@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
 mod audio;
+mod cast;
 mod ext;
 mod lazy;
 mod media;
