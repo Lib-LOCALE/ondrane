@@ -357,9 +357,15 @@ mod tests {
     #[test]
     fn targets() {
         assert_eq!(local_path("/a/b.mkv"), Some(PathBuf::from("/a/b.mkv")));
+        #[cfg(unix)]
         assert_eq!(
             local_path("file:///a/b%20c.mkv"),
             Some(PathBuf::from("/a/b c.mkv"))
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            local_path("file:///C:/a/b%20c.mkv"),
+            Some(PathBuf::from(r"C:\a\b c.mkv"))
         );
         assert_eq!(local_path("https://x/y.mp4"), None);
         assert_eq!(local_path(""), None);
