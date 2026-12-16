@@ -1,13 +1,12 @@
-//! libVLC lifecycle: creating the player, restarting the engine when an
-//! instance option changes, reopening the current media when a per-media
-//! option changes, player events (audio cork, errors, video size) and the
-//! interactive dialogs libVLC raises (logins, certificate questions, errors).
+//! Engine lifecycle: creating the player, restarting the engine when an
+//! engine option changes, reopening the current media when a per-media
+//! option changes, player events (errors, video size) and engine dialogs.
 
 use super::*;
 use crate::engine::{DialogEvent, DialogId, PlayerEvent};
 use crate::options::{self, Apply};
 
-/// A libVLC dialog waiting for an answer, shown by the "VLC dialog" popup.
+/// An engine dialog waiting for an answer, shown by the "VLC dialog" popup.
 #[derive(Debug, Clone)]
 pub struct PendingDialog {
     pub id: Option<DialogId>,
@@ -15,7 +14,7 @@ pub struct PendingDialog {
 }
 
 impl Controller {
-    /// Pick up the background libVLC load once it has finished: create the
+    /// Pick up the background engine start once it has finished: create the
     /// player, then open what was given on the command line.
     pub(super) fn poll_engine_load(self: &Rc<Self>) {
         let result = {
@@ -31,9 +30,8 @@ impl Controller {
         let w = self.ui();
         let a = w.global::<AppState>();
         {
-            if let Some((path, engine)) = result {
-                let _ = self.libvlc.set(path);
-                a.set_about_engine(ss(format!("libVLC {}", engine.version())));
+            if let Some(engine) = result {
+                a.set_about_engine(ss(engine.version()));
                 *self.engine.borrow_mut() = Some(engine);
                 let poster_dir = self.st.borrow().thumbs.cache_dir().join("posters");
                 let _ = self
@@ -51,7 +49,7 @@ impl Controller {
         }
         a.set_engine_ok(self.player().is_some());
         if self.player().is_none() {
-            self.toast("libVLC not found: install VLC to enable playback");
+            self.toast(tr("The playback engine could not start"));
             return;
         }
         if let Some((targets, subtitle)) = self.startup_media.borrow_mut().take() {
@@ -71,7 +69,7 @@ impl Controller {
         } else {
             self.show_error(
                 &tr("Playback not available"),
-                &tr("libVLC was not found on your system. Please install VLC media player or place libvlc.dll in the application folder."),
+                &tr("The playback engine could not start."),
             );
         }
     }
@@ -89,7 +87,7 @@ impl Controller {
         let player = match e.create_player_with(embedded) {
             Ok(p) => Rc::new(p),
             Err(err) => {
-                eprintln!("cannot create the libVLC player: {err}");
+                eprintln!("cannot create the player: {err}");
                 return;
             }
         };
@@ -99,6 +97,26 @@ impl Controller {
         }
         *self.player.borrow_mut() = Some(player);
         self.apply_output_device();
+        self.apply_subtitle_style();
+    }
+
+    /// Subtitle look (Settings › Subtitles): size, colour, weight, outline.
+    pub(super) fn apply_subtitle_style(&self) {
+        let st = self.st.borrow();
+        let s = &st.settings;
+        let w = self.ui();
+        let a = w.global::<AppState>();
+        let scale = if s.oi("sub.size-mode") == 1 {
+            (s.of("sub.size-px") / 32.0) as f32
+        } else {
+            [1.0, 0.75, 0.85, 1.0, 1.3, 1.8][s.oi("sub.size").clamp(0, 5) as usize]
+        };
+        a.set_subtitle_scale(scale.clamp(0.3, 4.0));
+        a.set_subtitle_bold(s.ob("sub.bold"));
+        let opacity = (s.of("sub.opacity") / 100.0).clamp(0.0, 1.0) as f32;
+        a.set_subtitle_color(hex_color(&s.os("sub.color")).with_alpha(opacity));
+        a.set_subtitle_outline_color(hex_color(&s.os("sub.outline-color")).with_alpha(opacity));
+        a.set_subtitle_outline([0.0, 1.5, 2.5, 4.0][s.oi("sub.outline").clamp(0, 3) as usize]);
     }
 
     /// Audio device and speaker layout ("Output device", "Speaker setup").
@@ -171,12 +189,9 @@ impl Controller {
         self.play_index(idx);
     }
 
-    /// Recreate the libVLC instance with the current instance options
+    /// Recreate the engine with the current options
     /// (audio filters, subtitle rendering, logging…) and resume playback.
     pub fn restart_engine(self: &Rc<Self>) {
-        let Some(path) = self.libvlc.get().cloned() else {
-            return;
-        };
         let snap = self.playback_snapshot();
         self.save_progress();
         {
@@ -197,10 +212,14 @@ impl Controller {
             }
             (a, reset)
         };
-        match VlcEngine::load_with_args(&path, &args) {
+        let _ = args;
+        match VlcEngine::load() {
             Ok(e) => *self.engine.borrow_mut() = Some(e),
             Err(err) => {
-                self.toast(tr_fmt("libVLC could not restart: {}", &[&err.to_string()]));
+                self.toast(tr_fmt(
+                    "The playback engine could not restart: {}",
+                    &[&err.to_string()],
+                ));
                 return;
             }
         }
@@ -267,7 +286,7 @@ impl Controller {
                         .unwrap_or_default();
                     self.show_error(
                         &tr("Playback error"),
-                        &tr_fmt("libVLC could not open or decode \"{}\".", &[&name]),
+                        &tr_fmt("Could not open or decode \"{}\".", &[&name]),
                     );
                 }
                 PlayerEvent::VideoStarted => self.on_video_started(),
@@ -350,7 +369,7 @@ impl Controller {
         {
             let mut x = self.x.borrow_mut();
             if let DialogEvent::Error { title, text } = &d.event {
-                // libVLC repeats some errors (e.g. a missing audio device)
+                // the engine may repeat some errors (e.g. a missing audio device)
                 let key = format!("{title}\n{text}");
                 let repeated = x.dialogs.iter().any(|q| {
                     matches!(&q.event, DialogEvent::Error { title: t, text: m } if format!("{t}\n{m}") == key)
@@ -368,7 +387,7 @@ impl Controller {
         self.show_next_dialog();
     }
 
-    /// Show the oldest pending libVLC dialog (or close the popup).
+    /// Show the oldest pending engine dialog (or close the popup).
     pub(super) fn show_next_dialog(&self) {
         let w = self.ui();
         let a = w.global::<AppState>();
@@ -515,4 +534,10 @@ fn install_frame_sink(p: &VlcPlayer) {
             }
         }
     });
+}
+
+/// "#RRGGBB" → colour (white when invalid).
+fn hex_color(s: &str) -> slint::Color {
+    let v = crate::options::color_int(s);
+    slint::Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }

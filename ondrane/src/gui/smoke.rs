@@ -1,4 +1,4 @@
-//! Opt-in desktop integration test: requires a live compositor, libVLC and two videos.
+//! Opt-in desktop integration tests: require a live compositor and sample videos.
 use super::*;
 
 fn capture(c: &Controller, name: &str) {
@@ -28,9 +28,8 @@ fn desktop_playback() {
     settings.set_extra("ui.xwayland", std::env::var_os("VLC_SMOKE_X11").is_some());
     settings.set_extra("lib.single", false);
     let (tx, rx) = std::sync::mpsc::channel();
-    let path = crate::engine::find_libvlc().expect("libVLC runtime required");
-    let engine = VlcEngine::load_with_args(&path, &crate::options::engine_args(&settings)).unwrap();
-    tx.send(Some((path, engine))).unwrap();
+    let engine = VlcEngine::load().unwrap();
+    tx.send(Some(engine)).unwrap();
     let app = GuiApp::new(
         rx,
         settings,
@@ -268,132 +267,6 @@ fn desktop_themes() {
 }
 
 #[test]
-#[ignore = "requires desktop ScreenCast source selection, GStreamer PipeWire and libVLC"]
-fn desktop_screencast() {
-    let capture = crate::screencast::start(15, false)
-        .unwrap()
-        .expect("select a screen in the desktop portal");
-    let engine = VlcEngine::load_headless().unwrap();
-    let p = engine.create_player().unwrap();
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    p.set_video_callback(move |w, h, rgba| {
-        if rgba.iter().step_by(4).any(|v| *v > 20) {
-            let _ = tx.try_send((w, h));
-        }
-    });
-    p.open_with_options(
-        &capture.mrl(),
-        &[":file-caching=100".into(), ":demux=avformat".into()],
-    )
-    .unwrap();
-    p.play();
-    let (w, h) = rx
-        .recv_timeout(Duration::from_secs(25))
-        .expect("PipeWire frames must reach libVLC");
-    assert!(w >= 320 && h >= 200);
-    eprintln!("ScreenCast -> PipeWire -> GStreamer -> libVLC: {w}x{h} pixels received");
-    p.stop();
-    drop(capture);
-}
-
-#[test]
-#[ignore = "requires connected V4L2 camera and libVLC; does not save camera images"]
-fn desktop_camera() {
-    let engine = VlcEngine::load_headless().unwrap();
-    let p = engine.create_player().unwrap();
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    p.set_video_callback(move |w, h, rgba| {
-        if rgba.len() >= (w * h * 4) as usize {
-            let _ = tx.try_send((w, h));
-        }
-    });
-    p.open_with_options(
-        "v4l2:///dev/video0",
-        &[
-            ":v4l2-width=640".into(),
-            ":v4l2-height=480".into(),
-            ":v4l2-fps=15".into(),
-            ":v4l2-chroma=MJPG".into(),
-        ],
-    )
-    .unwrap();
-    p.play();
-    let (w, h) = rx
-        .recv_timeout(Duration::from_secs(15))
-        .expect("USB camera frames must reach libVLC");
-    assert!(w >= 320 && h >= 200);
-    eprintln!("USB V4L2 camera -> libVLC: {w}x{h} pixels received; no image saved");
-    p.stop();
-}
-
-#[test]
-#[ignore = "requires GStreamer software test source and libVLC"]
-fn capture_pipe_transport() {
-    use std::os::fd::AsRawFd;
-    let mut child = std::process::Command::new("gst-launch-1.0")
-        .args([
-            "-q",
-            "videotestsrc",
-            "is-live=true",
-            "!",
-            "video/x-raw,width=640,height=360,framerate=15/1",
-            "!",
-            "videoconvert",
-            "!",
-            "jpegenc",
-            "!",
-            "matroskamux",
-            "streamable=true",
-            "!",
-            "fdsink",
-            "fd=1",
-            "sync=false",
-        ])
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let out = child.stdout.take().unwrap();
-    let recording_dir = tempfile::tempdir().unwrap();
-    let recording = recording_dir.path().join("capture.mkv");
-    let engine = VlcEngine::load_headless().unwrap();
-    let p = engine.create_player().unwrap();
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    p.set_video_callback(move |w, h, _| {
-        let _ = tx.try_send((w, h));
-    });
-    p.open_with_options(
-        &format!("fd://{}", out.as_raw_fd()),
-        &[
-            ":file-caching=100".into(),
-            ":demux=avformat".into(),
-            format!(
-                ":sout=#duplicate{{dst=display,dst=std{{access=file,mux=mkv,dst={}}}}}",
-                recording.display()
-            ),
-        ],
-    )
-    .unwrap();
-    p.play();
-    let result = (0..5)
-        .map(|_| rx.recv_timeout(Duration::from_secs(10)))
-        .collect::<Result<Vec<_>, _>>();
-    p.stop();
-    let _ = child.kill();
-    let _ = child.wait();
-    for (w, h) in result.unwrap() {
-        assert_eq!(w, 640);
-        assert!((360..=384).contains(&h));
-    }
-    let decoded = std::process::Command::new("ffmpeg")
-        .args(["-v", "error", "-i"])
-        .arg(&recording)
-        .args(["-frames:v", "1", "-f", "null", "-"])
-        .status()
-        .unwrap();
-    assert!(decoded.success(), "recorded Matroska must decode");
-}
-
-#[test]
 #[ignore = "requires real ScreenCast desktop selection and libVLC"]
 fn desktop_capture_ui() {
     let mut settings = OndraneSettings::default();
@@ -401,10 +274,9 @@ fn desktop_capture_ui() {
     settings.app.global.language = "fr".into();
     settings.media.playback.seek_thumbnails = false;
     settings.set_extra("lib.single", false);
-    let path = crate::engine::find_libvlc().unwrap();
-    let engine = VlcEngine::load_with_args(&path, &crate::options::engine_args(&settings)).unwrap();
+    let engine = VlcEngine::load().unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(Some((path, engine))).unwrap();
+    tx.send(Some(engine)).unwrap();
     let app = GuiApp::new(rx, settings, ToolbarConfig::default(), vec![], None, false).unwrap();
     app.window.global::<AppState>().set_dialog(0);
     let c = app.controller.clone();
@@ -537,16 +409,15 @@ fn desktop_empty_player_clicks() {
 }
 
 #[test]
-#[ignore = "requires a live desktop, libVLC, VLC_SMOKE_OUTPUT and isolated XDG directories"]
+#[ignore = "requires a live desktop, VLC_SMOKE_OUTPUT and isolated XDG directories"]
 fn desktop_branding() {
     let mut settings = OndraneSettings::default();
     settings.app.global.language = "en".into();
     settings.app.global.check_updates = false;
     settings.set_extra("lib.single", false);
     let (tx, rx) = std::sync::mpsc::channel();
-    let path = crate::engine::find_libvlc().expect("libVLC runtime");
-    let engine = VlcEngine::load_with_args(&path, &crate::options::engine_args(&settings)).unwrap();
-    tx.send(Some((path, engine))).unwrap();
+    let engine = VlcEngine::load().unwrap();
+    tx.send(Some(engine)).unwrap();
     let app = GuiApp::new(rx, settings, ToolbarConfig::default(), vec![], None, false).unwrap();
     let c = app.controller.clone();
     let timer = slint::Timer::default();
@@ -575,6 +446,50 @@ fn desktop_branding() {
                 _ => unreachable!(),
             }
             step += 1;
+        },
+    );
+    app.run().unwrap();
+}
+
+#[test]
+#[ignore = "requires a live desktop, VLC_SMOKE_SUBS (MKV with a text subtitle track at 0.5-2 s) and VLC_SMOKE_OUTPUT"]
+fn desktop_subtitles() {
+    let media = std::env::var("VLC_SMOKE_SUBS").expect("set VLC_SMOKE_SUBS");
+    let mut settings = OndraneSettings::default();
+    settings.app.global.check_updates = false;
+    settings.set_extra("lib.single", false);
+    settings.set_extra("sub.lang", 2);
+    settings.set_extra("ui.xwayland", std::env::var_os("VLC_SMOKE_X11").is_some());
+    let (tx, rx) = std::sync::mpsc::channel();
+    tx.send(Some(VlcEngine::load().unwrap())).unwrap();
+    let app = GuiApp::new(
+        rx,
+        settings,
+        ToolbarConfig::default(),
+        vec![media],
+        None,
+        false,
+    )
+    .unwrap();
+    let c = app.controller.clone();
+    let timer = slint::Timer::default();
+    let start = Instant::now();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(100),
+        move || {
+            let w = c.ui();
+            let a = w.global::<AppState>();
+            if a.get_subtitle_text().is_empty() || !a.get_has_frame() {
+                assert!(
+                    start.elapsed() < Duration::from_secs(10),
+                    "no subtitle shown"
+                );
+                return;
+            }
+            assert_eq!(a.get_subtitle_text().as_str(), "Bonjour le monde");
+            capture(&c, "06-subtitles");
+            slint::quit_event_loop().unwrap();
         },
     );
     app.run().unwrap();

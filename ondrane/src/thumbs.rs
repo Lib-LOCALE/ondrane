@@ -1,20 +1,19 @@
 //! Seek-bar preview thumbnail cache and extraction for Ondrane.
 //!
 //! Provides SHA-1 keyed contact sheet caching and background thumbnail
-//! extraction using a silent headless libVLC instance in 100% Pure Rust.
+//! extraction with the pure-Rust decoders (no playback involved).
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 use image::{imageops, RgbaImage};
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 
-use crate::engine::{VlcEngine, VlcPlayer};
+use crate::engine::FrameGrabber;
 
 pub const COLS: u32 = 10;
 pub const THUMB_W: u32 = 320;
@@ -339,41 +338,12 @@ impl ThumbnailMaker {
 
         let stop = Arc::clone(&self.stop_flag);
         self.handle = Some(std::thread::spawn(move || {
-            let Ok(engine) = VlcEngine::load_headless() else {
+            let Some(grabber) = FrameGrabber::open(&media_path) else {
                 return;
             };
-            let Ok(player) = engine.create_player() else {
-                return;
-            };
-            player.set_muted(true);
-            player.set_volume(0);
-
-            let path_str = media_path.to_string_lossy().to_string();
-            if player.open(&path_str).is_err() {
-                return;
-            }
-            player.play();
-
-            // Wait up to 2.5s for media duration and first video frame to initialize
-            let mut waited_ms = 0;
-            while waited_ms < 2500 {
-                if stop.load(Ordering::SeqCst) {
-                    player.stop();
-                    return;
-                }
-                let len = player.length_ms();
-                let (w, h) = player.video_dimensions();
-                if len > 0 && w > 0 && h > 0 {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(25));
-                waited_ms += 25;
-            }
-
-            let total_ms = player.length_ms();
-            let (vid_w, vid_h) = player.video_dimensions();
+            let total_ms = grabber.length_ms;
+            let (vid_w, vid_h) = (grabber.width, grabber.height);
             if total_ms <= 0 || vid_w == 0 || vid_h == 0 {
-                player.stop();
                 return;
             }
 
@@ -383,32 +353,18 @@ impl ThumbnailMaker {
             let count = ((total_ms as u64) / step_ms).min(MAX_THUMBS as u64) as usize;
 
             let mut frames = BTreeMap::new();
-            let mut last_seq = 0u64;
-
             for idx in 0..=count {
                 if stop.load(Ordering::SeqCst) {
-                    player.stop();
                     return;
                 }
-                let target_ms = (idx as u64) * step_ms;
-                last_seq = player
-                    .video_buffer_state
-                    .lock()
-                    .map(|st| st.frame_seq)
-                    .unwrap_or(last_seq);
-                player.seek_ms(target_ms as i64);
-
-                if let Some((rgba, seq)) = capture_seeked_frame(&player, last_seq, 250, Some(&stop))
-                {
-                    last_seq = seq;
+                let target_ms = ((idx as u64) * step_ms).min(total_ms.max(1) as u64 - 1);
+                if let Some(rgba) = grabber.frame_at(target_ms as i64) {
                     let rgb = image::DynamicImage::ImageRgba8(rgba).into_rgb8();
                     let resized =
                         imageops::resize(&rgb, thumb_w, thumb_h, imageops::FilterType::Triangle);
                     frames.insert(idx, resized);
                 }
             }
-
-            player.stop();
 
             if !stop.load(Ordering::SeqCst) && !frames.is_empty() {
                 let mut cache = ThumbnailCache::new(Some(cache_dir));
@@ -419,45 +375,6 @@ impl ThumbnailMaker {
         }));
     }
 }
-
-fn capture_seeked_frame(
-    player: &VlcPlayer,
-    prev_seq: u64,
-    timeout_ms: u64,
-    stop: Option<&AtomicBool>,
-) -> Option<(RgbaImage, u64)> {
-    let mut waited_ms = 0u64;
-    let poll_ms = 10u64;
-    loop {
-        if stop.is_some_and(|s| s.load(Ordering::SeqCst)) {
-            return None;
-        }
-        let seq = player
-            .video_buffer_state
-            .lock()
-            .map(|st| st.frame_seq)
-            .unwrap_or(0);
-        if seq > prev_seq || waited_ms >= timeout_ms {
-            if let Ok(st) = player.video_buffer_state.lock() {
-                if st.width > 0
-                    && st.height > 0
-                    && st.buffer.len() == (st.width * st.height * 4) as usize
-                {
-                    if let Some(rgba) = RgbaImage::from_raw(st.width, st.height, st.buffer.clone())
-                    {
-                        return Some((rgba, st.frame_seq));
-                    }
-                }
-            }
-            if waited_ms >= timeout_ms {
-                return None;
-            }
-        }
-        std::thread::sleep(Duration::from_millis(poll_ms));
-        waited_ms += poll_ms;
-    }
-}
-
 /// Path of the cached library poster for a media file.
 pub fn poster_path(cache_dir: &Path, media: &Path) -> PathBuf {
     cache_dir.join(format!("{}_poster.jpg", thumb_key(media)))
@@ -480,7 +397,6 @@ impl PosterWorker {
         let (tx, rx) = std::sync::mpsc::channel::<PathBuf>();
         let dir = cache_dir.clone();
         std::thread::spawn(move || {
-            let mut engine: Option<VlcEngine> = None;
             let mut done = std::collections::HashSet::new();
             while let Ok(media) = rx.recv() {
                 if !done.insert(media.clone()) {
@@ -491,11 +407,7 @@ impl PosterWorker {
                     on_ready(media, out);
                     continue;
                 }
-                if engine.is_none() {
-                    engine = VlcEngine::load_headless().ok();
-                }
-                let Some(eng) = engine.as_ref() else { continue };
-                if extract_poster(eng, &media, &out) {
+                if extract_poster(&media, &out) {
                     on_ready(media, out);
                 }
             }
@@ -514,36 +426,15 @@ impl PosterWorker {
     }
 }
 
-fn extract_poster(engine: &VlcEngine, media: &Path, out: &Path) -> bool {
-    let Ok(player) = engine.create_player() else {
+fn extract_poster(media: &Path, out: &Path) -> bool {
+    let Some(grabber) = FrameGrabber::open(media) else {
         return false;
     };
-    player.set_muted(true);
-    if player.open(&media.to_string_lossy()).is_err() {
+    let len = grabber.length_ms;
+    let at = if len > 10_000 { len / 5 } else { 0 };
+    let Some(rgba) = grabber.frame_at(at) else {
         return false;
-    }
-    player.play();
-    let mut waited = 0;
-    while waited < 4000 {
-        let (w, h) = player.video_dimensions();
-        if player.length_ms() > 0 && w > 0 && h > 0 {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-        waited += 25;
-    }
-    let prev_seq = player
-        .video_buffer_state
-        .lock()
-        .map(|st| st.frame_seq)
-        .unwrap_or(0);
-    let len = player.length_ms();
-    if len > 10_000 {
-        player.seek_ms(len / 5);
-    }
-    let frame = capture_seeked_frame(&player, prev_seq, 500, None).map(|(rgba, _)| rgba);
-    player.stop();
-    let Some(rgba) = frame else { return false };
+    };
     let w = 480u32;
     let h = ((w as f64) * rgba.height() as f64 / rgba.width() as f64)
         .round()

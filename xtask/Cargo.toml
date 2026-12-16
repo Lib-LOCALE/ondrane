@@ -12,6 +12,5 @@ flate2 = "1"
 ruzstd = "0.8"
 resvg = { version = "0.45", default-features = false }
 ico = "0.4"
-icns = "0.3"
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "png-format"] }
 serde_json.workspace = true

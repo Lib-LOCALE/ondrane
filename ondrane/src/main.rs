@@ -4,7 +4,7 @@
 //!
 //! Handles command-line arguments (files, streams, flags),
 //! initializes the 3-pillar settings, inspects design tokens,
-//! and launches the native libVLC engine with `--aout=pulse`.
+//! and starts the pure-Rust media engine.
 
 use std::env;
 use std::process;
@@ -32,7 +32,7 @@ fn attach_console() {}
 
 use ondrane::{
     customization::{Profile, Tool, ToolbarConfig},
-    engine::{find_libvlc, VlcEngine},
+    engine::VlcEngine,
     settings::OndraneSettings,
     tokens::{dark, light, ThemeMode, ThemePalette},
 };
@@ -53,7 +53,7 @@ OPTIONS:
         --volume <N>    Set playback volume level (0 to 125, default: 80)
         --sub <PATH>    Load an external subtitle file (.srt, .ass, .vtt)
         --theme <MODE>  Force UI theme: 'dark' (default) or 'light'
-        --diag          Run internal engine diagnostics (libVLC, PipeWire/Pulse, tokens)
+        --diag          Run internal diagnostics (engine, audio devices, tokens)
         --dump-tokens   Output Figma color & layout tokens in JSON format
         --dump-settings Output default 3-pillar settings hierarchy in JSON format
         --dump-toolbar  Output customizable control bar presets in JSON format
@@ -72,38 +72,21 @@ fn run_diagnostics() -> bool {
     println!("           ONDRANE RUST SELF-DIAGNOSTICS            ");
     println!("=======================================================");
 
-    // 1. Check libVLC library
+    // 1. Playback engine
     println!(
-        "\n[1/4] Native libVLC Engine Detection ({}/{}):",
+        "\n[1/4] Playback Engine ({}/{}):",
         env::consts::OS,
         env::consts::ARCH
     );
-    if let Some(path) = find_libvlc() {
-        println!("  ✓ Found libVLC library at: {}", path.display());
-        match VlcEngine::load() {
-            Ok(engine) => {
-                println!("  ✓ Engine loaded successfully!");
-                println!("  ✓ Native libVLC version: {}", engine.version());
-                #[cfg(target_os = "linux")]
-                println!("  • Audio output: automatic, PulseAudio/PipeWire when available");
-                #[cfg(target_os = "windows")]
-                println!("  ✓ Audio output backend: Windows WASAPI / DirectSound native");
-
-                match engine.create_player() {
-                    Ok(player) => {
-                        playback_ok = true;
-                        println!("  ✓ Media player instantiated successfully.");
-                        println!("  ✓ Default volume: {}%", player.volume());
-                    }
-                    Err(e) => println!("  ✗ Player instantiation error: {}", e),
-                }
-            }
-            Err(e) => println!("  ✗ Engine initialization error: {}", e),
+    match VlcEngine::load().and_then(|e| e.create_player().map(|p| (e, p))) {
+        Ok((engine, player)) => {
+            playback_ok = true;
+            println!("  ✓ {}", engine.version());
+            println!("  ✓ Audio output devices: {}", player.audio_devices().len());
+            println!("  ✓ Default volume: {}%", player.volume());
         }
-    } else {
-        println!("  ✗ libVLC dynamic library not found on system search paths!");
+        Err(e) => println!("  ✗ Engine error: {}", e),
     }
-
     // 2. Check Figma Design Tokens
     println!("\n[2/4] Figma Design Tokens:");
     println!(
@@ -182,28 +165,17 @@ fn run_diagnostics() -> bool {
     if playback_ok {
         println!("\n✓ Core checks passed; decode a media file to verify playback.\n");
     } else {
-        eprintln!("\n✗ Playback engine unavailable. Install VLC 3 and its plugins.\n");
+        eprintln!("\n✗ Playback engine unavailable.\n");
     }
     playback_ok
 }
 
-/// Find and initialise libVLC. Without it the player still starts (library,
-/// settings...) and explains how to enable playback.
-fn load_engine(args: &[String]) -> Option<(std::path::PathBuf, VlcEngine)> {
-    match find_libvlc() {
-        Some(path) => match VlcEngine::load_with_args(&path, args) {
-            Ok(eng) => {
-                println!("libVLC initialized cleanly: {}", eng.version());
-                Some((path, eng))
-            }
-            Err(e) => {
-                eprintln!("Failed to initialize libVLC engine: {}", e);
-                eprintln!("Run `ondrane --diag` for diagnostic information.");
-                None
-            }
-        },
-        None => {
-            eprintln!("libVLC was not found on standard system paths");
+/// Start the pure-Rust playback engine.
+fn load_engine() -> Option<VlcEngine> {
+    match VlcEngine::load() {
+        Ok(eng) => Some(eng),
+        Err(e) => {
+            eprintln!("Playback engine error: {e}");
             None
         }
     }
@@ -375,28 +347,20 @@ fn main() {
         }
     }
 
-    // libVLC is optional for the interface: without it the player still
-    // starts (library, settings...) and explains how to enable playback.
     ondrane::addons::apply_master_switch(settings.system.extensions.lua_enabled);
-    let engine_args = ondrane::options::engine_args(&settings);
-    let engine = if cli_mode {
-        load_engine(&engine_args)
-    } else {
-        None
-    };
-    // The GUI loads libVLC (plugin scan) in the background so the window
-    // appears at once instead of waiting for it.
+    let engine = if cli_mode { load_engine() } else { None };
+    // The engine starts in the background so the window appears at once.
     let (engine_tx, engine_rx) = std::sync::mpsc::channel();
     if !cli_mode {
         thread::spawn(move || {
-            let _ = engine_tx.send(load_engine(&engine_args));
+            let _ = engine_tx.send(load_engine());
         });
     }
 
     let toolbar = ToolbarConfig::load_or_default();
 
     if cli_mode {
-        let Some((_, engine)) = engine.as_ref() else {
+        let Some(engine) = engine.as_ref() else {
             process::exit(1);
         };
         let player = match engine.create_player() {

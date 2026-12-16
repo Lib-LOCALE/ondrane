@@ -649,7 +649,7 @@ export component OnboardingDialog inherits Rectangle {
                 horizontal-alignment: center;
             }
             Text {
-                text: @tr("Ondrane is an independent media player for your videos, music and streams, powered by libVLC.");
+                text: @tr("Ondrane is an independent media player for your videos, music and streams, with its own pure-Rust media engine.");
                 font-family: Theme.font;
                 font-size: 14px;
                 color: Theme.fg-a3;
@@ -822,7 +822,7 @@ export component AboutDialog inherits DialogFrame {
             horizontal-alignment: center;
         }
         Text {
-            text: @tr("A fast, native desktop media player for Windows and Linux — written in Rust + Slint on libVLC, adapting the community \"VLC Redesign\" Figma concept by Juxtopposed.");
+            text: @tr("A fast, native desktop media player for Windows and Linux — written entirely in Rust + Slint, adapting the community \"VLC Redesign\" Figma concept by Juxtopposed.");
             font-family: Theme.font;
             font-size: 14px;
             color: Theme.fg-a2;
@@ -830,7 +830,7 @@ export component AboutDialog inherits DialogFrame {
             wrap: word-wrap;
         }
         Text {
-            text: @tr("Built with Rust & Slint (slint.dev) · Playback engine: libVLC (videolan.org)");
+            text: @tr("Built with Rust & Slint (slint.dev) · Playback engine: pure Rust (FilmCraft, cpal)");
             font-family: Theme.font;
             font-size: 13px;
             color: Theme.fg-a3;
@@ -840,7 +840,7 @@ export component AboutDialog inherits DialogFrame {
         Text {
             text: AppState.about-engine != ""
                 ? (@tr("Active engine:") + " " + AppState.about-engine)
-                : (AppState.engine-ok ? @tr("Playback engine: libVLC") : @tr("libVLC not found — playback disabled"));
+                : (AppState.engine-ok ? @tr("Playback engine: pure Rust") : @tr("Playback engine unavailable"));
             font-family: Theme.font;
             font-size: 13px;
             color: AppState.engine-ok ? Theme.fg-a2 : Theme.fg-a3;

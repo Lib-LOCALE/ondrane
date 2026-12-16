@@ -531,6 +531,22 @@ export component VideoCanvas inherits Rectangle {
         horizontal-alignment: self.align == 3 ? left : self.align == 4 ? right : center;
         vertical-alignment: self.align == 1 ? top : self.align == 2 ? bottom : center;
     }
+    // subtitles (text tracks are drawn here, not burned into the frame)
+    if AppState.subtitle-text != "" && AppState.has-frame && !AppState.audio-mode: Text {
+        x: parent.width * 0.05;
+        width: parent.width * 0.9;
+        y: parent.height - self.height - max(24px, parent.height * 0.06);
+        text: AppState.subtitle-text;
+        font-family: Theme.font;
+        font-size: max(16px, parent.height * 0.045) * AppState.subtitle-scale;
+        font-weight: AppState.subtitle-bold ? 700 : 500;
+        color: AppState.subtitle-color;
+        stroke: AppState.subtitle-outline-color;
+        stroke-width: AppState.subtitle-outline;
+        stroke-style: outside;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
     // recording / streaming / casting badges
     if AppState.recording || AppState.streaming-url != "" || AppState.cast-name != "": HorizontalLayout {
         x: 14px;
@@ -635,7 +651,7 @@ export component VideoCanvas inherits Rectangle {
             }
         }
         Text {
-            text: AppState.engine-ok ? @tr("Open a file, a folder or a network stream to start playing") : @tr("libVLC was not found — install VLC to enable playback");
+            text: AppState.engine-ok ? @tr("Open a file, a folder or a network stream to start playing") : @tr("The playback engine could not start");
             font-family: Theme.font;
             font-size: 16px;
             color: Theme.fg-a2;

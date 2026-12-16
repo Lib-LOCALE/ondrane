@@ -12,7 +12,7 @@ flatpak install --user flathub org.flatpak.Builder \
 ./packaging/flatpak/build.sh
 ```
 
-The build downloads checksummed sources first, then compiles offline. It builds libebml, libmatroska, FFmpeg 4.4.7 and libVLC 3.0.23 from their upstream source archives. The VLC cache compatibility patch by Mathieu Velten is retained from [Hidamari’s Flatpak packaging](https://github.com/flathub/io.github.jeffshee.Hidamari/blob/691837e8833e741586dc175cc1d8eb9b0bea4e07/libvlc/vlc-ignore-time-for-cache.patch); it ignores timestamp changes caused by OSTree while still checking plugin sizes. The VLC icon and desktop entry are not installed as Ondrane resources. Rust crate sources come from the committed lockfile through the official [flatpak-cargo-generator](https://github.com/flatpak/flatpak-builder-tools/tree/master/cargo). Regenerate `cargo-sources.json` whenever the lockfile changes. The supported Freedesktop 25.08 runtime supplies GStreamer and PipeWire support. Parallelism defaults to eight jobs; override `CARGO_BUILD_JOBS` if needed.
+The build downloads checksummed sources first, then compiles offline. Ondrane needs no native media library: demuxing, decoding and audio output are pure-Rust crates. Rust crate sources come from the committed lockfile; regenerate `cargo-sources.json` with `cargo xtask flatpak-sources` whenever the lockfile changes. The supported Freedesktop 25.08 runtime supplies GStreamer and PipeWire support. Parallelism defaults to eight jobs; override `CARGO_BUILD_JOBS` if needed.
 
 The output is `target/ondrane-<version>-<arch>.flatpak`. Install and run it with:
 
@@ -21,7 +21,7 @@ flatpak install --user ./target/ondrane-0.2.0-x86_64.flatpak
 flatpak run io.github.lib_locale.ondrane
 ```
 
-The Flatpak includes its playback engine; **no host VLC installation is needed**. Native Windows and standalone Linux packages still require VLC 3 separately. The release's Flatpak source archive includes the native dependency source archives, Rust crate download cache, application source and build instructions.
+The playback engine is built into the application: **no VLC installation is needed**, in the Flatpak as in the Windows and Linux packages. The release's Flatpak source archive includes the Rust crate download cache, application source and build instructions.
 
 ## Sandbox
 

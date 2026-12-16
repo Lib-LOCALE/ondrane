@@ -10,6 +10,7 @@
 //!   windows-installer  Build the NSIS installer (needs makensis)
 
 mod figma;
+mod flatpak;
 mod kiwi;
 mod licenses;
 
@@ -277,11 +278,10 @@ fn appimage() {
         &root.join("target/third-party-licenses"),
         &appdir.join("usr/share/doc/ondrane/licenses"),
     );
-    // AppRun uses the system libVLC. Native runtimes are not bundled.
+    // The media engine is built in: nothing else is bundled.
     #[cfg(unix)]
     std::os::unix::fs::symlink("usr/bin/ondrane", appdir.join("AppRun")).unwrap();
     eprintln!("==> AppDir ready at {}", appdir.display());
-    eprintln!("    Install VLC 3 separately; this package does not include a native runtime.");
     let out = root.join(format!("target/Ondrane-{}-x86_64.AppImage", version()));
     if Command::new("appimagetool")
         .arg("--version")
@@ -346,6 +346,7 @@ fn main() {
         .unwrap_or(("help", &[]));
     match task {
         "licenses" => licenses::generate(&root()),
+        "flatpak-sources" => flatpak::generate(&root()),
         "figma" => figma(rest),
         "app-icons" => app_icons(),
         "run" => run(cargo()
@@ -356,7 +357,7 @@ fn main() {
         "appimage" => appimage(),
         "windows-installer" => windows_installer(),
         _ => {
-            eprintln!("usage: cargo xtask <figma [file.fig] | app-icons | run [args] | diag | install | appimage | windows-installer | licenses>");
+            eprintln!("usage: cargo xtask <figma [file.fig] | app-icons | run [args] | diag | install | appimage | windows-installer | licenses | flatpak-sources>");
             exit(if task == "help" { 0 } else { 2 });
         }
     }
