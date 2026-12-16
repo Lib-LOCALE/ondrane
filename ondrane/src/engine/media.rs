@@ -100,6 +100,8 @@ pub struct OpenOptions {
     pub audio_language: Vec<String>,
     pub sub_language: Vec<String>,
     pub sub_file: Option<PathBuf>,
+    /// Play on the Chromecast at this address instead of here.
+    pub cast: Option<(String, u16)>,
 }
 
 impl OpenOptions {
@@ -124,6 +126,7 @@ impl OpenOptions {
                 "audio-language" => o.audio_language = langs(),
                 "sub-language" => o.sub_language = langs(),
                 "sub-file" if !value.is_empty() => o.sub_file = local_path(value),
+                "sout" => o.cast = parse_chromecast(value),
                 _ => {}
             }
         }
@@ -155,8 +158,29 @@ impl OpenOptions {
         if let Some(p) = &self.sub_file {
             v.push(format!(":sub-file={}", p.display()));
         }
+        if let Some((ip, port)) = &self.cast {
+            v.push(format!(":sout=#chromecast{{ip={ip},port={port}}}"));
+        }
         v
     }
+}
+
+/// `#chromecast{ip=…,port=…}` (VLC stream output syntax).
+fn parse_chromecast(chain: &str) -> Option<(String, u16)> {
+    let inner = chain
+        .trim()
+        .strip_prefix("#chromecast{")?
+        .strip_suffix('}')?;
+    let mut ip = None;
+    let mut port = 8009;
+    for kv in inner.split(',') {
+        match kv.split_once('=') {
+            Some(("ip", v)) => ip = Some(v.trim().to_string()),
+            Some(("port", v)) => port = v.trim().parse().unwrap_or(8009),
+            _ => {}
+        }
+    }
+    ip.filter(|i| !i.is_empty()).map(|i| (i, port))
 }
 
 /// An opened media.
@@ -473,6 +497,13 @@ mod tests {
         let again = OpenOptions::parse(&o.to_strings());
         assert_eq!(again.start_ms, Some(12500));
         assert_eq!(again.sub_language, o.sub_language);
+        let c = OpenOptions::parse(&[":sout=#chromecast{ip=192.168.1.20,port=8009}".into()]);
+        assert_eq!(c.cast, Some(("192.168.1.20".to_string(), 8009)));
+        assert_eq!(OpenOptions::parse(&c.to_strings()).cast, c.cast);
+        assert_eq!(
+            OpenOptions::parse(&[":sout=#transcode{vcodec=h264}".into()]).cast,
+            None
+        );
     }
 
     #[test]
