@@ -211,7 +211,7 @@ impl Controller {
                 vec![]
             },
             addons: if want(12) {
-                crate::addons::list(self.libvlc.get().map(|p| p.as_path()))
+                crate::addons::list(None)
             } else {
                 vec![]
             },
@@ -511,7 +511,7 @@ impl Controller {
         let Some((flag, path)) = arg.split_once(':') else {
             return;
         };
-        let list = crate::addons::list(self.libvlc.get().map(|p| p.as_path()));
+        let list = crate::addons::list(None);
         let Some(addon) = list.iter().find(|a| a.path.to_string_lossy() == path) else {
             return;
         };

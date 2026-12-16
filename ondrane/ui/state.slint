@@ -137,7 +137,7 @@ export global AppState {
     in-out property <string> window-title: "Ondrane";
     in-out property <string> folder-label: "Videos";
     in-out property <bool> engine-ok: true;
-    in-out property <string> about-version: "v0.2.0";
+    in-out property <string> about-version: "v26.12.01";
     in-out property <string> about-engine: "";
     in-out property <bool> drop-hover: false;
     in-out property <bool> recording: false;           // REC badge
@@ -157,6 +157,13 @@ export global AppState {
     in-out property <bool> audio-mode: false;
     in-out property <bool> has-frame: false;
     in-out property <image> frame;
+    // subtitles drawn over the video (Settings › Subtitles)
+    in-out property <string> subtitle-text: "";
+    in-out property <color> subtitle-color: #ffffff;
+    in-out property <color> subtitle-outline-color: #000000;
+    in-out property <length> subtitle-outline: 2px;
+    in-out property <float> subtitle-scale: 1.0;
+    in-out property <bool> subtitle-bold: false;
     in-out property <image> art;
     in-out property <bool> has-art: false;
     in-out property <string> media-name: "";

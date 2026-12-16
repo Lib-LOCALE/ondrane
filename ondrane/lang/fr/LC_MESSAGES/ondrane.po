@@ -109,8 +109,8 @@ msgstr "Cliquez sur les éléments pour les ajouter à la barre de contrôle ou 
 msgid "Welcome to Ondrane!"
 msgstr "Bienvenue dans Ondrane !"
 
-msgid "Ondrane is an independent media player for your videos, music and streams, powered by libVLC."
-msgstr "Ondrane est un lecteur indépendant pour vos vidéos, musiques et flux, utilisant libVLC."
+msgid "Ondrane is an independent media player for your videos, music and streams, with its own pure-Rust media engine."
+msgstr "Ondrane est un lecteur indépendant pour vos vidéos, musiques et flux, avec son propre moteur de lecture en Rust."
 
 msgid "Choose a Media Folder to get started with"
 msgstr "Choisissez un dossier multimédia pour commencer"
@@ -139,11 +139,11 @@ msgstr "Retour"
 msgid "About Ondrane"
 msgstr "À propos d’Ondrane"
 
-msgid "A fast, native desktop media player for Windows and Linux — written in Rust + Slint on libVLC, adapting the community \"VLC Redesign\" Figma concept by Juxtopposed."
-msgstr "Un lecteur multimédia de bureau rapide et natif pour Windows et Linux — écrit en Rust + Slint sur libVLC, d’après le concept Figma communautaire « VLC Redesign » de Juxtopposed."
+msgid "A fast, native desktop media player for Windows and Linux — written entirely in Rust + Slint, adapting the community \"VLC Redesign\" Figma concept by Juxtopposed."
+msgstr "Un lecteur multimédia de bureau rapide et natif pour Windows et Linux — entièrement écrit en Rust + Slint, d’après le concept Figma communautaire « VLC Redesign » de Juxtopposed."
 
-msgid "Built with Rust & Slint (slint.dev) · Playback engine: libVLC (videolan.org)"
-msgstr "Conçu en Rust & Slint (slint.dev) · Moteur de lecture : libVLC (videolan.org)"
+msgid "Built with Rust & Slint (slint.dev) · Playback engine: pure Rust (FilmCraft, cpal)"
+msgstr "Conçu en Rust & Slint (slint.dev) · Moteur de lecture : 100 % Rust (FilmCraft, cpal)"
 
 msgid "Active engine:"
 msgstr "Moteur actif :"
@@ -160,11 +160,11 @@ msgstr "Ondrane est à jour (v{})"
 msgid "Could not check for updates right now"
 msgstr "Impossible de vérifier les mises à jour pour le moment"
 
-msgid "Playback engine: libVLC"
-msgstr "Moteur de lecture : libVLC"
+msgid "Playback engine: pure Rust"
+msgstr "Moteur de lecture : 100 % Rust"
 
-msgid "libVLC not found — playback disabled"
-msgstr "libVLC introuvable — lecture désactivée"
+msgid "Playback engine unavailable"
+msgstr "Moteur de lecture indisponible"
 
 msgid "Open Disc"
 msgstr "Ouvrir un disque"
@@ -352,8 +352,8 @@ msgstr "File d'attente"
 msgid "Open a file, a folder or a network stream to start playing"
 msgstr "Ouvrez un fichier, un dossier ou un flux réseau pour commencer la lecture"
 
-msgid "libVLC was not found — install VLC to enable playback"
-msgstr "libVLC est introuvable — installez VLC pour activer la lecture"
+msgid "The playback engine could not start"
+msgstr "Le moteur de lecture n’a pas pu démarrer"
 
 msgid "Open File(s)"
 msgstr "Ouvrir des fichiers"
@@ -970,8 +970,8 @@ msgstr "Diagnostic"
 msgid "Developer mode"
 msgstr "Mode développeur"
 
-msgid "Verbose libVLC messages on the console and the advanced options shown by default."
-msgstr "Messages libVLC détaillés dans la console et options avancées affichées par défaut."
+msgid "Verbose engine messages on the console and the advanced options shown by default."
+msgstr "Messages détaillés du moteur dans la console et options avancées affichées par défaut."
 
 msgid "Save a log"
 msgstr "Enregistrer un journal"
@@ -1015,8 +1015,8 @@ msgstr "Fenêtre"
 msgid "Play video inside main window"
 msgstr "Lire la vidéo dans la fenêtre principale"
 
-msgid "Off: libVLC shows the video in its own window."
-msgstr "Désactivé : libVLC affiche la vidéo dans sa propre fenêtre."
+msgid "Off: no video is drawn in the window (audio only)."
+msgstr "Désactivé : aucune vidéo n’est affichée dans la fenêtre (son seul)."
 
 msgid "Resize window to fit video"
 msgstr "Adapter la fenêtre à la vidéo"
@@ -1948,9 +1948,6 @@ msgstr "Cast vers {}"
 msgid "Playing on this computer"
 msgstr "Lecture sur cet ordinateur"
 
-msgid "libVLC could not restart: {}"
-msgstr "libVLC n'a pas pu redémarrer : {}"
-
 msgid "Plugins rescanned"
 msgstr "Modules réanalysés"
 
@@ -1960,8 +1957,8 @@ msgstr "En pause : une autre application utilise le son"
 msgid "Playback error"
 msgstr "Erreur de lecture"
 
-msgid "libVLC could not open or decode \"{}\"."
-msgstr "libVLC n'a pas pu ouvrir ou décoder « {} »."
+msgid "Could not open or decode \"{}\"."
+msgstr "Impossible d’ouvrir ou de décoder « {} »."
 
 msgid "Log In"
 msgstr "Se connecter"
@@ -2491,9 +2488,6 @@ msgstr "Impossible de joindre {}. La lecture continue sur cet ordinateur."
 msgid "Playback not available"
 msgstr "Lecture impossible"
 
-msgid "libVLC was not found on your system. Please install VLC media player or place libvlc.dll in the application folder."
-msgstr "libVLC est introuvable sur votre système. Veuillez installer le lecteur VLC ou placer libvlc.dll dans le dossier de l'application."
-
 
 msgid "Starting the playback engine…"
 msgstr "Démarrage du moteur de lecture…"
@@ -2521,3 +2515,9 @@ msgstr "Partage d’écran annulé"
 
 msgid "Screen sharing ended"
 msgstr "Le partage d’écran est terminé"
+
+msgid "The playback engine could not start."
+msgstr "Le moteur de lecture n’a pas pu démarrer."
+
+msgid "The playback engine could not restart: {}"
+msgstr "Le moteur de lecture n’a pas pu redémarrer : {}"

@@ -47,7 +47,7 @@ jobs:
           done
           sudo apt-get update
           sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libvlc5 vlc-plugin-base vlc-plugin-video-output ffmpeg weston xvfb xauth dbus-x11 gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good pulseaudio pulseaudio-utils
+            libasound2-dev ffmpeg weston xvfb xauth dbus-x11 gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good pulseaudio pulseaudio-utils
       - name: Build
         run: cargo build --release --locked -p ondrane
       - name: Test
@@ -63,7 +63,6 @@ jobs:
         run: |
           dbus-run-session -- cargo test --workspace --locked filechooser_response_and_cancel -- --ignored --nocapture
           dbus-run-session -- cargo test --workspace --locked screencast_response_fd_cancel_and_close -- --ignored --nocapture
-          cargo test --workspace --locked capture_pipe_transport -- --ignored --nocapture
       - name: Wayland and X11 desktop playback
         if: runner.os == 'Linux'
         shell: bash
