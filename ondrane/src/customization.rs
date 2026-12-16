@@ -32,13 +32,11 @@ pub enum Tool {
     Favorite,
     Fullscreen,
     Playlists,
-    Record,
-    Stream,
     Cast,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 23] = [
+    pub const ALL: [Tool; 21] = [
         Tool::PlaybackSpeed,
         Tool::Forward10,
         Tool::Backward10,
@@ -59,8 +57,6 @@ impl Tool {
         Tool::Favorite,
         Tool::Fullscreen,
         Tool::Playlists,
-        Tool::Record,
-        Tool::Stream,
         Tool::Cast,
     ];
 
@@ -87,8 +83,6 @@ impl Tool {
             Tool::Favorite => "favorite",
             Tool::Fullscreen => "fullscreen",
             Tool::Playlists => "playlists",
-            Tool::Record => "record",
-            Tool::Stream => "stream",
             Tool::Cast => "cast",
         }
     }
@@ -120,8 +114,6 @@ impl Tool {
             Tool::Favorite => "Favorite",
             Tool::Fullscreen => "Fullscreen",
             Tool::Playlists => "Playlists",
-            Tool::Record => "Record",
-            Tool::Stream => "Stream",
             Tool::Cast => "Cast",
         }
     }
@@ -149,8 +141,6 @@ impl Tool {
             Tool::Favorite => "favorite",
             Tool::Fullscreen => "fullscreen",
             Tool::Playlists => "playlist",
-            Tool::Record => "record",
-            Tool::Stream => "streaming",
             Tool::Cast => "tv",
         }
     }

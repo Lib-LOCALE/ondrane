@@ -1,7 +1,6 @@
 //! A playback session: one opened media, its clock, a video decoding thread,
 //! a video presenting thread and an audio feeding thread.
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, RwLock};
@@ -12,7 +11,8 @@ use filmcraft_media::{FrameRequest, MediaError};
 use filmcraft_time::Tick;
 
 use super::audio::{remix, AudioOut, Format};
-use super::media::{self, lang_matches, Media, OpenOptions};
+use super::cast;
+use super::media::{self, lang_matches, Media, OpenOptions, Target};
 use super::subs::SubTrack;
 use super::{PlaybackState, Shared};
 
@@ -105,7 +105,7 @@ struct Tracks {
 }
 
 pub struct Session {
-    pub path: PathBuf,
+    pub target: Target,
     pub opts: OpenOptions,
     shared: Arc<Shared>,
     tracks: Arc<RwLock<Tracks>>,
@@ -117,13 +117,13 @@ pub struct Session {
 impl Session {
     pub fn start(
         id: u64,
-        path: PathBuf,
+        target: Target,
         opts: OpenOptions,
         shared: Arc<Shared>,
         audio: Option<Arc<AudioOut>>,
     ) -> Self {
         let session = Self {
-            path: path.clone(),
+            target: target.clone(),
             opts: opts.clone(),
             shared: shared.clone(),
             tracks: Arc::new(RwLock::new(Tracks::default())),
@@ -140,7 +140,7 @@ impl Session {
         };
         let handle = std::thread::Builder::new()
             .name("ondrane-open".into())
-            .spawn(move || ctx.run(path, opts));
+            .spawn(move || ctx.run(target, opts));
         if let (Ok(h), Ok(mut t)) = (handle, session.threads.lock()) {
             t.push(h);
         }
@@ -241,11 +241,11 @@ impl Ctx {
         self.shared.session.load(Ordering::SeqCst) == self.id
     }
 
-    fn run(self, path: PathBuf, opts: OpenOptions) {
-        let media = match media::open(&path) {
+    fn run(self, target: Target, opts: OpenOptions) {
+        let media = match media::open(&target) {
             Ok(m) => m,
             Err(e) => {
-                eprintln!("cannot open {}: {e}", path.display());
+                eprintln!("cannot open {target}: {e}");
                 if self.alive() {
                     self.shared.set_state(PlaybackState::Error);
                     self.shared.events.error();
@@ -261,6 +261,10 @@ impl Ctx {
             .length_ms
             .store(media.length_ms, Ordering::SeqCst);
         let media = Arc::new(media);
+        if let Some(dev) = opts.cast.clone() {
+            self.run_cast(&target, &media, dev);
+            return;
+        }
 
         let has_audio = !opts.no_audio && !media.audio_names.is_empty() && self.audio.is_some();
         let has_video = !opts.no_video && media.has_video;
@@ -373,7 +377,14 @@ impl Ctx {
         }
     }
 
-    fn update_subtitle(&self, _media: &Media) {
+    fn update_subtitle(&self, media: &Media) {
+        if let Some(fresh) = media.live_subs.as_ref().and_then(|l| l.take()) {
+            if let Ok(mut t) = self.tracks.write() {
+                for (track, cues) in t.subs.iter_mut().zip(fresh) {
+                    track.cues = cues;
+                }
+            }
+        }
         let track = self.shared.sub_track.load(Ordering::SeqCst);
         let text = if track < 0 {
             String::new()
@@ -390,6 +401,155 @@ impl Ctx {
                 *cur = text;
             }
         }
+    }
+
+    // ------------------------------------------------------------------------
+    // Chromecast
+    // ------------------------------------------------------------------------
+
+    /// Play on a Chromecast: it reads the media itself (from our small HTTP
+    /// server for a local file), we follow its position and relay commands.
+    fn run_cast(&self, target: &Target, media: &Media, dev: (String, u16)) {
+        let fail = |why: String| {
+            eprintln!("cast to {}: {why}", dev.0);
+            if self.alive() {
+                self.shared.set_state(PlaybackState::Error);
+                self.shared.events.error();
+            }
+        };
+        let ip = match dev.0.parse::<std::net::IpAddr>() {
+            Ok(ip) => ip,
+            Err(_) => match std::net::ToSocketAddrs::to_socket_addrs(&(dev.0.as_str(), dev.1))
+                .ok()
+                .and_then(|mut a| a.next())
+            {
+                Some(a) => a.ip(),
+                None => return fail("unknown address".into()),
+            },
+        };
+        let mut server = None;
+        let url = match target {
+            Target::Url(u) => u.clone(),
+            Target::File(p) => {
+                let started = cast::local_ip_towards(ip)
+                    .and_then(|local| cast::FileServer::start(p.clone(), local));
+                match started {
+                    Ok(s) => server.insert(s).url.clone(),
+                    Err(e) => return fail(format!("cannot serve the file: {e}")),
+                }
+            }
+        };
+        let mut link = match cast::Link::connect(ip, dev.1) {
+            Ok(l) => l,
+            Err(e) => return fail(e.to_string()),
+        };
+        let paused = self.paused.load(Ordering::SeqCst);
+        let start = self.shared.now_ms().max(0.0) / 1000.0;
+        let title = media.title.clone().unwrap_or_else(|| target.name());
+        let ctype = cast::content_type(&target.name());
+        if let Err(e) = link.load(&url, ctype, &title, start, !paused) {
+            return fail(e.to_string());
+        }
+        let volume = || {
+            (
+                self.shared.volume.load(Ordering::SeqCst),
+                self.shared.muted.load(Ordering::SeqCst),
+            )
+        };
+        let mut last_volume = volume();
+        let _ = link.set_volume(last_volume.0 as f64 / 100.0, last_volume.1);
+        if let Ok(mut c) = self.shared.clock.lock() {
+            if !paused {
+                c.start();
+            }
+        }
+        self.shared.set_state(if paused {
+            PlaybackState::Paused
+        } else {
+            PlaybackState::Playing
+        });
+
+        let mut last_paused = paused;
+        let mut generation = self.shared.generation();
+        // receiver reports older than our last command are stale
+        let mut commanded = Instant::now();
+        while self.alive() {
+            let p = self.paused.load(Ordering::SeqCst);
+            let mut sent = Ok(());
+            if p != last_paused {
+                last_paused = p;
+                commanded = Instant::now();
+                sent = if p { link.pause() } else { link.play() };
+            }
+            let g = self.shared.generation();
+            if g != generation && sent.is_ok() {
+                generation = g;
+                commanded = Instant::now();
+                sent = link.seek(self.shared.now_ms() / 1000.0);
+            }
+            let v = volume();
+            if v != last_volume && sent.is_ok() {
+                last_volume = v;
+                sent = link.set_volume(v.0 as f64 / 100.0, v.1);
+            }
+            if let Err(e) = sent {
+                return fail(e.to_string());
+            }
+            let events = match link.poll() {
+                Ok(e) => e,
+                Err(e) => return fail(e.to_string()),
+            };
+            let settled = commanded.elapsed() > Duration::from_secs(2);
+            for e in events {
+                match e {
+                    cast::Event::Failed(why) => return fail(why),
+                    cast::Event::Media {
+                        state,
+                        time,
+                        idle_reason,
+                    } => match (state.as_str(), idle_reason.as_deref()) {
+                        ("IDLE", Some("FINISHED")) => {
+                            if let Ok(mut c) = self.shared.clock.lock() {
+                                c.pause();
+                                if media.length_ms > 0 {
+                                    c.seek(media.length_ms as f64);
+                                }
+                            }
+                            self.shared.set_state(PlaybackState::Ended);
+                        }
+                        ("IDLE", Some("ERROR")) => {
+                            return fail("the Chromecast cannot play this media".into())
+                        }
+                        ("PLAYING" | "PAUSED", _) if settled => {
+                            let playing = state == "PLAYING";
+                            if let Ok(mut c) = self.shared.clock.lock() {
+                                if (c.now_ms() - time * 1000.0).abs() > 1500.0 {
+                                    c.seek(time * 1000.0);
+                                }
+                                if playing {
+                                    c.start();
+                                } else {
+                                    c.pause();
+                                }
+                            }
+                            // paused or resumed from the TV remote
+                            if playing == last_paused {
+                                last_paused = !playing;
+                                self.paused.store(!playing, Ordering::SeqCst);
+                                self.shared.set_state(if playing {
+                                    PlaybackState::Playing
+                                } else {
+                                    PlaybackState::Paused
+                                });
+                            }
+                        }
+                        _ => {}
+                    },
+                }
+            }
+        }
+        let _ = link.stop();
+        drop(server);
     }
 
     // ------------------------------------------------------------------------

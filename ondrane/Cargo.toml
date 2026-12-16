@@ -25,6 +25,13 @@ filmcraft-time = "0.9"
 filmcraft-matroska = "0.9"
 filmcraft-frame = "0.9"
 cpal = "0.18"
+filmcraft-isobmff = "0.9"
+filmcraft-color = "0.9"
+filmcraft-opus = "0.9"
+symphonia = { version = "0.5", default-features = false }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+rustls-rustcrypto = "0.1.0-pre.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
@@ -33,6 +40,14 @@ cpal = { version = "0.18.2", features = ["pulseaudio"] }
 notify-rust = "4"
 
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+] }
 tray-icon = "0.21"
 notify-rust = "4"
 

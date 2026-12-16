@@ -37,7 +37,7 @@ These are real runtime tests, but the file-selection action test does not automa
 - libVLC may emit vmem/decoder/timestamp diagnostics during probing, seek and shutdown even when the tested playback scenario succeeds. These are not globally suppressed, and the project does not claim a warning-free native engine log.
 - Embedded video uses CPU decoding and pixel copies; zero-copy GPU video and HDR passthrough are not implemented.
 - Native Wayland drag-and-drop is limited by winit 0.30; optional XWayland mode provides a workaround.
-- Optical media, removable storage and Chromecast behaviour have not been verified with matching physical devices in this campaign.
+- Optical media and removable storage have not been verified with matching physical devices in this campaign. Chromecast is tested against a simulated receiver (Cast v2 over TLS), not a physical device.
 - No Windows hardware certification is claimed.
 
 Private local runtime files, screen recordings, personal configuration and raw desktop-capture screenshots are excluded from the public source tree. Public screenshots show only generated media, including a wordmark demo rendered in EffectCraft.
