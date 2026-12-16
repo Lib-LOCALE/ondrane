@@ -13,7 +13,9 @@ use thiserror::Error;
 
 mod audio;
 mod ext;
+mod lazy;
 mod media;
+mod net;
 mod picture;
 mod playback;
 mod subs;
@@ -241,7 +243,7 @@ impl VlcPlayer {
         self.shared.render_frames
     }
 
-    /// Open a local file (path or `file://` URL).
+    /// Open a local file (path or `file://` URL) or an HTTP(S) URL.
     pub fn open(&self, target: &str) -> Result<(), EngineError> {
         self.open_with_options(target, &[])
     }
@@ -250,7 +252,7 @@ impl VlcPlayer {
     /// `:no-audio`, `:no-video`, `:audio-language=fr,fre`, `:sub-language=…`,
     /// `:sub-file=…`). Unknown options are ignored.
     pub fn open_with_options(&self, target: &str, options: &[String]) -> Result<(), EngineError> {
-        let path = media::local_path(target)
+        let path = media::Target::parse(target)
             .ok_or_else(|| EngineError::MediaCreationError(target.to_string()))?;
         self.stop();
         let opts = media::OpenOptions::parse(options);
@@ -276,11 +278,12 @@ impl VlcPlayer {
     pub fn play(&self) {
         let st = self.shared.state();
         if matches!(st, PlaybackState::Ended | PlaybackState::Stopped) {
-            if let Some((path, opts)) = self.with_session(|s| (s.path.clone(), s.opts.clone())) {
+            if let Some((target, opts)) = self.with_session(|s| (s.target.clone(), s.opts.clone()))
+            {
                 let mut opts = opts;
                 opts.start_ms = None;
                 opts.start_paused = false;
-                let _ = self.open_with_options(&path.to_string_lossy(), &opts.to_strings());
+                let _ = self.open_with_options(&target.to_string(), &opts.to_strings());
             }
         }
         self.with_session(|s| s.set_paused(false));

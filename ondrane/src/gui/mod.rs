@@ -1851,17 +1851,11 @@ impl Controller {
             Tool::Shuffle => st.shuffle,
             Tool::Favorite => a.get_favorite(),
             Tool::RightSidebar => a.get_side_panel(),
-            Tool::Record => self.x.borrow().recording.is_some(),
-            Tool::Stream => self.x.borrow().streaming.is_some(),
             Tool::Cast => self.cast_name().is_some(),
             _ => false,
         };
         let icon_name = |t: Tool| {
-            if t == Tool::Record && active(t) {
-                "record-active"
-            } else if t == Tool::Stream && active(t) {
-                "streaming-active"
-            } else if t == Tool::Cast && active(t) {
+            if t == Tool::Cast && active(t) {
                 "tv-active"
             } else {
                 t.icon_name()
@@ -2763,8 +2757,6 @@ impl Controller {
                     Some(Tool::Favorite) => "favorite",
                     Some(Tool::Fullscreen) => "fullscreen",
                     Some(Tool::Playlists) => "playlists",
-                    Some(Tool::Record) => "record",
-                    Some(Tool::Stream) => "stream-dialog",
                     Some(Tool::Cast) => "cast-menu",
                     None => "",
                 };

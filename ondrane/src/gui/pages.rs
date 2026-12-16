@@ -22,7 +22,7 @@ pub const PAGE_TITLES: [&str; 13] = [
     "Playlists, Folders & Files",
     "Network Connections & Security",
     "Performance Settings",
-    "Recording, Casting & Streaming Out",
+    "Casting & Snapshots",
     "Add-ons & Scripts",
 ];
 
@@ -1288,22 +1288,6 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
         }
         11 => {
             let rec = &s.system.recording;
-            r.push(header("Recording"));
-            r.push(path_row(
-                "rec.dir",
-                "Save recordings to",
-                &rec.recording_dir,
-            ));
-            r.push(ot(
-                s,
-                "rec.copy",
-                "Record without re-encoding when possible",
-            ));
-            r.push(button(
-                "rec.toggle",
-                "Record the media that is playing",
-                "Start / Stop",
-            ));
             r.push(header("Casting"));
             r.push(ot(s, "cast.discover", "Discover cast devices"));
             r.push(od(
@@ -1317,23 +1301,6 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
                 "cast.ip",
                 "Chromecast address (if not discovered)",
                 "192.168.1.20",
-            ));
-            r.push(header("Streaming"));
-            r.push(ot(s, "stream.local", "Play locally while streaming"));
-            r.push(ot(s, "stream.audio", "Include audio"));
-            r.push(ot(s, "stream.video", "Include video"));
-            r.push(ot(s, "stream.subs", "Include subtitles"));
-            r.push(od(
-                s,
-                "stream.preset",
-                "Encoding preset",
-                &opts::X264_PRESETS,
-            ));
-            r.push(odl(s, "stream.tune", "Tuning", &opts::X264_TUNES));
-            r.push(button(
-                "stream.open",
-                "Stream the media that is playing",
-                "Stream Out",
             ));
             r.push(header("Snapshots"));
             r.push(path_row("snap.dir", "Save snapshots to", &rec.snapshot_dir));
@@ -2005,8 +1972,6 @@ pub fn set_text(st: &mut State, key: &str, v: &str) -> Effect {
             return Effect::Opt("perf.decoder");
         }
         "perf.rescan" => return Effect::Command("rescan-plugins".into()),
-        "rec.toggle" => return Effect::Command("record".into()),
-        "stream.open" => return Effect::Command("settings-then:stream-dialog".into()),
         "ui.skin-export" => return Effect::Command("skin-export".into()),
         "ext.install" => return Effect::Command("addon-install".into()),
         "ext.folder" => return Effect::Command("addon-folder".into()),

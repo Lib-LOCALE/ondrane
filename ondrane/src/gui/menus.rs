@@ -98,14 +98,6 @@ pub fn build(c: &Rc<Controller>, id: &str) -> (Vec<MenuEntry>, f32) {
             b.cmd("open-files", "file-2t", "Open File(s)");
             b.cmd("open-folder", "folder", "Open Folder");
             b.cmd("open-network", "streaming", "Open Network Stream");
-            b.push("open-disc", "disc-2t", "Open Disc", "");
-            b.push(
-                "open-capture",
-                "capture-device-2t",
-                "Open Capture Device",
-                "",
-            );
-            b.push("convert", "swap", "Convert", "");
             b.sub("sub-recent", "recent", "Open Recent");
             b.separator();
             let profile = c.st.borrow().toolbar.profile.label();
@@ -260,24 +252,6 @@ pub fn build_sub(c: &Rc<Controller>, id: &str) -> Vec<MenuEntry> {
             b.check("repeat:2", "Repeat One", r == 2);
             b.check("shuffle", "Shuffle", c.st.borrow().shuffle);
             b.separator();
-            let rec = c.x.borrow().recording.is_some();
-            let streaming = c.x.borrow().streaming.is_some();
-            b.push(
-                "record",
-                if rec { "record-active" } else { "record" },
-                if rec { "Stop Recording" } else { "Record" },
-                "",
-            );
-            b.push(
-                "stream-dialog",
-                if streaming {
-                    "streaming-active"
-                } else {
-                    "streaming"
-                },
-                "Stream Out…",
-                "",
-            );
             b.push("cast-menu", "tv", "Cast…", "");
         }
         "sub-video" => {
@@ -347,9 +321,6 @@ pub fn build_sub(c: &Rc<Controller>, id: &str) -> Vec<MenuEntry> {
             b.cmd("open-files", "file", "Open File(s)");
             b.cmd("open-folder", "folder", "Open Folder");
             b.cmd("open-network", "streaming", "Open Network Stream");
-            b.push("open-disc", "disc", "Open Disc", "");
-            b.push("open-capture", "capture-device", "Open Capture Device", "");
-            b.push("convert", "swap", "Convert", "");
         }
         "sub-recent" => {
             let hist: Vec<String> =
