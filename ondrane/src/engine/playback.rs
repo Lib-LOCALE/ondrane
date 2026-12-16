@@ -1,7 +1,6 @@
 //! A playback session: one opened media, its clock, a video decoding thread,
 //! a video presenting thread and an audio feeding thread.
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, RwLock};
@@ -12,7 +11,7 @@ use filmcraft_media::{FrameRequest, MediaError};
 use filmcraft_time::Tick;
 
 use super::audio::{remix, AudioOut, Format};
-use super::media::{self, lang_matches, Media, OpenOptions};
+use super::media::{self, lang_matches, Media, OpenOptions, Target};
 use super::subs::SubTrack;
 use super::{PlaybackState, Shared};
 
@@ -105,7 +104,7 @@ struct Tracks {
 }
 
 pub struct Session {
-    pub path: PathBuf,
+    pub target: Target,
     pub opts: OpenOptions,
     shared: Arc<Shared>,
     tracks: Arc<RwLock<Tracks>>,
@@ -117,13 +116,13 @@ pub struct Session {
 impl Session {
     pub fn start(
         id: u64,
-        path: PathBuf,
+        target: Target,
         opts: OpenOptions,
         shared: Arc<Shared>,
         audio: Option<Arc<AudioOut>>,
     ) -> Self {
         let session = Self {
-            path: path.clone(),
+            target: target.clone(),
             opts: opts.clone(),
             shared: shared.clone(),
             tracks: Arc::new(RwLock::new(Tracks::default())),
@@ -140,7 +139,7 @@ impl Session {
         };
         let handle = std::thread::Builder::new()
             .name("ondrane-open".into())
-            .spawn(move || ctx.run(path, opts));
+            .spawn(move || ctx.run(target, opts));
         if let (Ok(h), Ok(mut t)) = (handle, session.threads.lock()) {
             t.push(h);
         }
@@ -241,11 +240,11 @@ impl Ctx {
         self.shared.session.load(Ordering::SeqCst) == self.id
     }
 
-    fn run(self, path: PathBuf, opts: OpenOptions) {
-        let media = match media::open(&path) {
+    fn run(self, target: Target, opts: OpenOptions) {
+        let media = match media::open(&target) {
             Ok(m) => m,
             Err(e) => {
-                eprintln!("cannot open {}: {e}", path.display());
+                eprintln!("cannot open {target}: {e}");
                 if self.alive() {
                     self.shared.set_state(PlaybackState::Error);
                     self.shared.events.error();
@@ -373,7 +372,14 @@ impl Ctx {
         }
     }
 
-    fn update_subtitle(&self, _media: &Media) {
+    fn update_subtitle(&self, media: &Media) {
+        if let Some(fresh) = media.live_subs.as_ref().and_then(|l| l.take()) {
+            if let Ok(mut t) = self.tracks.write() {
+                for (track, cues) in t.subs.iter_mut().zip(fresh) {
+                    track.cues = cues;
+                }
+            }
+        }
         let track = self.shared.sub_track.load(Ordering::SeqCst);
         let text = if track < 0 {
             String::new()

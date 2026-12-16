@@ -910,8 +910,8 @@ msgstr "Connexions réseau et sécurité"
 msgid "Performance Settings"
 msgstr "Réglages de performance"
 
-msgid "Recording, Casting & Streaming Out"
-msgstr "Enregistrement, cast et diffusion"
+msgid "Casting & Snapshots"
+msgstr "Cast et captures"
 
 msgid "Add-ons & Scripts"
 msgstr "Extensions et scripts"
