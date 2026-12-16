@@ -8,7 +8,7 @@
 <h3 align="center">Fast, native desktop media player for Windows & Linux</h3>
 
 <p align="center">
-  Written in <strong>Rust</strong> · GPU-accelerated <strong>Slint</strong> interface · Powered by <strong>libVLC 3</strong>
+  Written in <strong>Rust</strong> · GPU-accelerated <strong>Slint</strong> interface · Built-in <strong>pure-Rust media engine</strong>
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/Lib-LOCALE/ondrane/releases/download/v0.2.0/ondrane-showcase.mp4" title="Watch the Full HD presentation video with soundtrack">
-    <img src="docs/ondrane-showcase.gif" alt="Ondrane — Presentation Showcase (Pure Rust + Slint + libVLC)" width="100%">
+    <img src="docs/ondrane-showcase.gif" alt="Ondrane — Presentation Showcase (Pure Rust + Slint)" width="100%">
   </a>
 </p>
 
@@ -37,18 +37,18 @@
 
 ## Why Ondrane vs. stock VLC?
 
-Stock VLC delegates almost everything (UI, dialogs, discovery, skins, preferences, playlist parsing, web interface) to heavyweight C/Qt/Lua layers. Ondrane keeps **libVLC strictly for rock-solid codec/container decoding** and rewrites the entire surrounding player in **memory-safe Rust + Slint**:
+Stock VLC delegates almost everything (UI, dialogs, discovery, skins, preferences, playlist parsing, web interface) to heavyweight C/Qt/Lua layers. Ondrane rewrites the whole player in **memory-safe Rust + Slint**, media engine included: demuxing, decoding and audio output are pure-Rust crates, so **nothing else has to be installed**:
 
 | Capability | Stock VLC (Qt) | Ondrane (Rust + Slint) |
 | --- | --- | --- |
-| **Window startup** | Blocks while scanning plugins | **Non-blocking startup** — window opens immediately while libVLC loads on a worker thread |
+| **Media engine** | C libVLC + plugin scan | **Pure-Rust engine**: MP4/MOV, MKV/WebM, MPEG-TS, AVI, Ogg; H.264, HEVC (10-bit), AV1, VP8/VP9, MPEG-2; AAC, AC-3/E-AC-3, Opus, Vorbis, MP3, FLAC. Audio-clocked A/V sync, 10-band equalizer, track languages, SRT/VTT/ASS subtitles |
 | **UI stack** | Qt widgets / legacy skin bitmap engine | **Declarative GPU-rendered Slint UI** with 6 built-in themes (**Catppuccin**, **Dracula**, **Nord**, **Gruvbox**, **Tokyo Night**, **Rosé Pine**) + custom JSON skins |
 | **Windows dialogs & registry** | Qt file dialogs / heavy wrappers | **Direct Win32 FFI** (`GetOpenFileNameW`, `GetSaveFileNameW`, `SHBrowseForFolderW`, `RegGetValueW`, `SetDllDirectoryW`, `ShellExecuteW`, `SetThreadExecutionState`) — zero PowerShell, zero flashing console windows |
 | **Linux integration** | Partial Qt abstraction | **Native Wayland XDG Portals** (FileChooser, ScreenCast + PipeWire, Inhibit), StatusNotifier tray & D-Bus inhibit |
 | **Seekbar preview & posters** | None out of the box | **SHA-1 keyed sprite-sheet cache & background poster worker** with frame-sequence sync |
 | **Music waveform** | Flat progress slider | **Pure-Rust acoustic RMS waveform** (direct RIFF/WAVE PCM/float parsing) + smooth deterministic fallback for streams |
 | **Playlists** | C module pipeline | **Pure-Rust parser** with BOM handling, `file://` decoding, and auto-detection for **M3U / M3U8 / PLS / XSPF** |
-| **Chromecast discovery** | Avahi / libmicrodns external plugins | **Pure-Rust mDNS (`_googlecast._tcp.local`)** LAN scanner + libVLC renderer handoff |
+| **Chromecast discovery** | Avahi / libmicrodns external plugins | **Pure-Rust mDNS (`_googlecast._tcp.local`)** LAN scanner |
 | **Web remote & scrobbling** | Lua HTTP daemon + C module | **Built-in pure-Rust HTTP remote** (HTTP Basic Auth, responsive mobile UI) & **Last.fm / Libre.fm Audioscrobbler v1.2** |
 | **Settings UX** | Overwhelming flat tree | **Clean 3-pillar settings** (App · Media · System), instant search, Basic/Advanced toggle & custom toolbar builder |
 
@@ -59,13 +59,13 @@ Stock VLC delegates almost everything (UI, dialogs, discovery, skins, preference
 Download packages and checksums from [**Releases**](https://github.com/Lib-LOCALE/ondrane/releases).
 
 > [!NOTE]
-> The **Linux Flatpak** bundles its own `libvlc5`. For **Windows** and native **Linux archives**, install **VLC 3 (64-bit)** — Ondrane automatically discovers it (including via the Windows Registry, Program Files, Scoop, or `VLC_LIB_PATH`) with no extra configuration.
+> The media engine is part of Ondrane itself: **no VLC, FFmpeg or codec pack to install**, on Windows as on Linux.
 
 | Platform | Download | Notes |
 | --- | --- | --- |
-| **Windows 10 / 11 (x64)** | `Ondrane-Setup-<ver>.exe` or `ondrane-<ver>-windows-x86_64.zip` | Per-user installer (no admin rights required) & portable ZIP. Install **64-bit VLC 3** (`winget install VideoLAN.VLC` or [videolan.org](https://www.videolan.org/vlc/download-windows.html)) and the [VC++ x64 Runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/). |
+| **Windows 10 / 11 (x64)** | `Ondrane-Setup-<ver>.exe` or `ondrane-<ver>-windows-x86_64.zip` | Per-user installer (no admin rights required) & portable ZIP. Needs only the [VC++ x64 Runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/). |
 | **Linux (Flatpak)** | `ondrane-<ver>-x86_64.flatpak` | Self-contained (`flatpak install` then `flatpak run io.github.lib_locale.ondrane`). See [Flatpak guide](packaging/flatpak/README.md). |
-| **Linux (Native archive)** | `ondrane-<ver>-linux-x86_64.tar.gz` | Requires system `libvlc5` (`sudo apt install vlc`). Supports native Wayland & X11. |
+| **Linux (Native archive)** | `ondrane-<ver>-linux-x86_64.tar.gz` | No VLC needed. Audio through PulseAudio/PipeWire or ALSA. Supports native Wayland & X11. |
 
 ---
 
@@ -113,7 +113,7 @@ All shortcuts are rebindable inside **Settings › Controls › Edit Keyboard Sh
 ondrane/
 ├── ondrane/
 │   ├── src/
-│   │   ├── engine.rs         # Dynamic libVLC loader, PE bitness check, frame callbacks, equalizer & dialogs
+│   │   ├── engine.rs         # Pure-Rust engine: playback clock, video pipeline, cpal audio, equalizer, subtitles
 │   │   ├── pickers.rs        # Win32 common DLL dialogs (Open/Save/Browse) & Linux XDG portals
 │   │   ├── library.rs        # Folder browser, history, M3U/PLS/XSPF parsers, pure-Rust WAV RMS waveform
 │   │   ├── thumbs.rs         # SHA-1 seekbar sprite sheets & background poster extractor
@@ -147,7 +147,7 @@ cargo build --release --locked -p ondrane
 ```sh
 git clone https://github.com/Lib-LOCALE/ondrane.git
 cd ondrane
-sudo apt install build-essential pkg-config libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev vlc
+sudo apt install build-essential pkg-config libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libasound2-dev
 cargo build --release --locked -p ondrane
 ./target/release/ondrane --diag
 ```
@@ -157,7 +157,7 @@ Useful CLI flags:
 ```sh
 ondrane path/to/video.mkv
 ondrane --fullscreen --sub subtitles.srt video.mkv
-ondrane --diag                          # Verify libVLC detection, PE/ELF paths, settings & tokens
+ondrane --diag                          # Check the engine, audio devices, settings & tokens
 SLINT_BACKEND=winit-software ondrane    # Software fallback when GPU acceleration is unavailable
 ```
 
@@ -170,7 +170,7 @@ See [packaging/BUILD.md](packaging/BUILD.md) for Windows NSIS installer generati
 - **Application code:** [MIT License](LICENSE), preserving original copyright notices including [Nirmal Joseph Ukken](https://github.com/nirmaljosephukken).
 - **Design system & pictograms:** [Juxtopposed](https://www.figma.com/@juxtopposed), [*VLC Redesign*](https://www.figma.com/community/file/1691465999134370980/vlc-redesign) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - **UI framework:** [Slint](https://slint.dev) (Royalty-free Desktop, Mobile, and Web Applications License 2.0).
-- **Media engine:** libVLC by [VideoLAN](https://www.videolan.org/videolan/).
+- **Media engine:** [FilmCraft](https://crates.io/crates/filmcraft-codecs) pure-Rust demuxers and decoders (MIT / Apache-2.0) and [cpal](https://github.com/RustAudio/cpal) audio output.
 - **Typography & palettes:** Inter (SIL OFL) and upstream theme palettes preserved in [assets/theme-licenses](assets/theme-licenses).
 
 <p align="center"><a href="https://slint.dev"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png" alt="Made with Slint" width="160"></a></p>

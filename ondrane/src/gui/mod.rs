@@ -228,7 +228,6 @@ pub struct Controller {
     window: slint::Weak<MainWindow>,
     /// libVLC path, kept to restart the engine with new instance options.
     /// Set once the background engine load has finished.
-    libvlc: std::cell::OnceCell<PathBuf>,
     engine: RefCell<Option<VlcEngine>>,
     /// libVLC is loaded off the UI thread so the window shows immediately;
     /// the result arrives here and is picked up by the UI timer.
@@ -243,7 +242,7 @@ pub struct Controller {
 }
 
 /// Result of the background libVLC load: its path and the initialised engine.
-pub type EngineReceiver = std::sync::mpsc::Receiver<Option<(PathBuf, VlcEngine)>>;
+pub type EngineReceiver = std::sync::mpsc::Receiver<Option<VlcEngine>>;
 
 thread_local! {
     static APP: RefCell<Option<Rc<Controller>>> = const { RefCell::new(None) };
@@ -1115,6 +1114,10 @@ impl Controller {
             a.set_position((time as f32 / len as f32).clamp(0.0, 1.0));
         }
         a.set_time_text(ss(fmt_clock(time)));
+        let sub = p.subtitle_text();
+        if a.get_subtitle_text().as_str() != sub {
+            a.set_subtitle_text(ss(sub));
+        }
         let remaining = self.st.borrow().show_remaining;
         a.set_duration_text(ss(if remaining && len > 0 {
             format!("-{}", fmt_clock((len - time).max(0)))
@@ -3247,7 +3250,6 @@ impl GuiApp {
         let items = Rc::new(VecModel::<MediaItem>::default());
         let controller = Rc::new(Controller {
             window: window.as_weak(),
-            libvlc: std::cell::OnceCell::new(),
             engine: RefCell::new(None),
             engine_rx: RefCell::new(Some(engine)),
             startup_media: RefCell::new(Some((initial, initial_subtitle))),

@@ -2,7 +2,7 @@
 //!
 //! Faithful implementation of the Figma 'VLC Redesign (Community).fig'
 //! design system, 3-pillar settings architecture, customizable control bar,
-//! and native libVLC media engine.
+//! and a pure-Rust media engine.
 
 pub mod addons;
 pub mod customization;
