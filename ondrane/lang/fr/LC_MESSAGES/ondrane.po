@@ -910,8 +910,8 @@ msgstr "Connexions réseau et sécurité"
 msgid "Performance Settings"
 msgstr "Réglages de performance"
 
-msgid "Recording, Casting & Streaming Out"
-msgstr "Enregistrement, cast et diffusion"
+msgid "Casting & Snapshots"
+msgstr "Cast et captures"
 
 msgid "Add-ons & Scripts"
 msgstr "Extensions et scripts"
@@ -2495,8 +2495,8 @@ msgstr "Démarrage du moteur de lecture…"
 msgid "Desktop capture on Wayland requires the ScreenCast portal and PipeWire; libVLC 3 screen capture only supports X11. Use a PipeWire screen recorder instead."
 msgstr "La capture du bureau Wayland nécessite le portail ScreenCast et PipeWire ; libVLC 3 ne capture que X11. Utilisez un enregistreur d’écran compatible PipeWire."
 
-msgid "On Linux, hardware decoding is available when video plays in a separate window."
-msgstr "Sous Linux, le décodage matériel est disponible lorsque la vidéo est lue dans une fenêtre séparée."
+msgid "Hardware decoding uses the graphics card on Windows. On Linux, video is decoded by the processor."
+msgstr "Le décodage matériel utilise la carte graphique sous Windows. Sous Linux, la vidéo est décodée par le processeur."
 
 msgid "Color scheme"
 msgstr "Palette de couleurs"

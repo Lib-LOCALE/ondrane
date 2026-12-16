@@ -6,7 +6,72 @@ use std::sync::Arc;
 
 use filmcraft_media::{FrameRequest, SharedReader, SharedSource};
 
+use super::lazy::{LazyMkv, LiveSubs};
 use super::subs::SubTrack;
+
+/// What a media target points to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target {
+    File(PathBuf),
+    Url(String),
+}
+
+impl Target {
+    /// A local file (path or `file://` URL) or an HTTP(S) URL.
+    pub fn parse(target: &str) -> Option<Self> {
+        if super::net::is_http(target) {
+            return Some(Self::Url(target.trim().to_string()));
+        }
+        local_path(target).map(Self::File)
+    }
+
+    /// File name shown to the user.
+    pub fn name(&self) -> String {
+        match self {
+            Self::File(p) => p
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            Self::Url(u) => url::Url::parse(u)
+                .ok()
+                .and_then(|u| {
+                    let last = u.path_segments()?.next_back()?.to_string();
+                    let decoded = percent_decode(&last);
+                    (!decoded.is_empty()).then_some(decoded)
+                })
+                .unwrap_or_else(|| u.clone()),
+        }
+    }
+}
+
+impl std::fmt::Display for Target {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::File(p) => write!(f, "{}", p.display()),
+            Self::Url(u) => f.write_str(u),
+        }
+    }
+}
+
+/// `%XX` escapes of a URL path segment decoded.
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let hex = |c: u8| (c as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
 
 /// The local file behind a target: a plain path or a `file://` URL.
 pub fn local_path(target: &str) -> Option<PathBuf> {
@@ -35,6 +100,10 @@ pub struct OpenOptions {
     pub audio_language: Vec<String>,
     pub sub_language: Vec<String>,
     pub sub_file: Option<PathBuf>,
+    /// Play on the Chromecast at this address instead of here.
+    pub cast: Option<(String, u16)>,
+    /// Hardware decoding allowed (`:avcodec-hw=none` turns it off).
+    pub hardware: Option<bool>,
 }
 
 impl OpenOptions {
@@ -59,6 +128,8 @@ impl OpenOptions {
                 "audio-language" => o.audio_language = langs(),
                 "sub-language" => o.sub_language = langs(),
                 "sub-file" if !value.is_empty() => o.sub_file = local_path(value),
+                "sout" => o.cast = parse_chromecast(value),
+                "avcodec-hw" => o.hardware = Some(value != "none"),
                 _ => {}
             }
         }
@@ -90,8 +161,29 @@ impl OpenOptions {
         if let Some(p) = &self.sub_file {
             v.push(format!(":sub-file={}", p.display()));
         }
+        if let Some((ip, port)) = &self.cast {
+            v.push(format!(":sout=#chromecast{{ip={ip},port={port}}}"));
+        }
         v
     }
+}
+
+/// `#chromecast{ip=…,port=…}` (VLC stream output syntax).
+fn parse_chromecast(chain: &str) -> Option<(String, u16)> {
+    let inner = chain
+        .trim()
+        .strip_prefix("#chromecast{")?
+        .strip_suffix('}')?;
+    let mut ip = None;
+    let mut port = 8009;
+    for kv in inner.split(',') {
+        match kv.split_once('=') {
+            Some(("ip", v)) => ip = Some(v.trim().to_string()),
+            Some(("port", v)) => port = v.trim().parse().unwrap_or(8009),
+            _ => {}
+        }
+    }
+    ip.filter(|i| !i.is_empty()).map(|i| (i, port))
 }
 
 /// An opened media.
@@ -104,25 +196,42 @@ pub struct Media {
     pub audio_langs: Vec<String>,
     pub subtitles: Vec<SubTrack>,
     pub title: Option<String>,
+    /// Embedded text subtitles of a streamed Matroska, found while playing.
+    pub live_subs: Option<Arc<LiveSubs>>,
 }
 
-/// Open a local media (index only, samples are read on demand).
-pub fn open(path: &Path) -> Result<Media, String> {
-    let reader: SharedReader = Arc::new(
-        filmcraft_media::reader::FileReader::open(path)
-            .map_err(|e| format!("{}: {e}", path.display()))?,
-    );
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let source = filmcraft_media::reader::open_reader(
-        &name,
-        reader.clone(),
-        &filmcraft_codecs::reader_openers(),
-        &filmcraft_codecs::openers(),
-    )
-    .map_err(|e| e.to_string())?;
+/// Local Matroska files bigger than this are streamed too: a full index
+/// reads nearly the whole file, which is slow on a network share.
+const LAZY_MIN_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Open a media (index only, samples are read on demand).
+pub fn open(target: &Target) -> Result<Media, String> {
+    let reader: SharedReader = match target {
+        Target::File(path) => Arc::new(
+            filmcraft_media::reader::FileReader::open(path)
+                .map_err(|e| format!("{}: {e}", path.display()))?,
+        ),
+        Target::Url(url) => {
+            Arc::new(super::net::HttpReader::open(url).map_err(|e| format!("{url}: {e}"))?)
+        }
+    };
+    let name = target.name();
+    let matroska = is_matroska(&reader);
+    let lazy = matroska && (matches!(target, Target::Url(_)) || reader.len() > LAZY_MIN_BYTES);
+    let mut live_subs = None;
+    let source: SharedSource = if lazy {
+        let l = LazyMkv::open(&name, reader.clone())?;
+        live_subs = Some(l.subs.clone());
+        Arc::new(l)
+    } else {
+        filmcraft_media::reader::open_reader(
+            &name,
+            reader.clone(),
+            &filmcraft_codecs::reader_openers(),
+            &filmcraft_codecs::openers(),
+        )
+        .map_err(|e| e.to_string())?
+    };
     let info = source.info().clone();
     if matches!(info.kind, filmcraft_media::MediaKind::Still) {
         return Err(format!("{name}: not a playable media"));
@@ -137,8 +246,12 @@ pub fn open(path: &Path) -> Result<Media, String> {
     let mut audio_langs = vec![String::new(); audio_names.len()];
     let mut subtitles = Vec::new();
     let mut title = None;
-    if is_matroska(&reader) {
-        if let Ok(file) = filmcraft_matroska::open(ReaderSrc(reader.clone())) {
+    if matroska {
+        let opts = filmcraft_matroska::OpenOptions {
+            index: !lazy,
+            verify_crc: false,
+        };
+        if let Ok(file) = filmcraft_matroska::open_with(ReaderSrc(reader.clone()), &opts) {
             mkv_details(
                 &file,
                 &reader,
@@ -157,6 +270,7 @@ pub fn open(path: &Path) -> Result<Media, String> {
         audio_langs,
         subtitles,
         title,
+        live_subs,
     })
 }
 
@@ -192,7 +306,7 @@ fn mkv_details(
     let audio = file
         .tracks
         .iter()
-        .filter(|t| t.kind == TrackKind::Audio && !t.samples.is_empty());
+        .filter(|t| t.kind == TrackKind::Audio && (!t.samples.is_empty() || !file.indexed));
     for (k, t) in audio.enumerate().take(audio_names.len()) {
         let lang = track_lang(t);
         let base = audio_names[k].clone();
@@ -310,7 +424,8 @@ fn same_language(a: &str, b: &str) -> bool {
 }
 
 /// A media reader as the Matroska demuxer's byte source.
-struct ReaderSrc(SharedReader);
+#[derive(Clone)]
+pub struct ReaderSrc(pub SharedReader);
 
 impl filmcraft_matroska::ByteSource for ReaderSrc {
     fn len(&self) -> u64 {
@@ -332,7 +447,7 @@ pub struct FrameGrabber {
 
 impl FrameGrabber {
     pub fn open(path: &Path) -> Option<Self> {
-        let m = open(path).ok()?;
+        let m = open(&Target::File(path.to_path_buf())).ok()?;
         let v = m.source.info().video.clone()?;
         Some(Self {
             source: m.source,
@@ -385,6 +500,13 @@ mod tests {
         let again = OpenOptions::parse(&o.to_strings());
         assert_eq!(again.start_ms, Some(12500));
         assert_eq!(again.sub_language, o.sub_language);
+        let c = OpenOptions::parse(&[":sout=#chromecast{ip=192.168.1.20,port=8009}".into()]);
+        assert_eq!(c.cast, Some(("192.168.1.20".to_string(), 8009)));
+        assert_eq!(OpenOptions::parse(&c.to_strings()).cast, c.cast);
+        assert_eq!(
+            OpenOptions::parse(&[":sout=#transcode{vcodec=h264}".into()]).cast,
+            None
+        );
     }
 
     #[test]
