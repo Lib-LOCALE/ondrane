@@ -41,14 +41,14 @@ Stock VLC delegates almost everything (UI, dialogs, discovery, skins, preference
 
 | Capability | Stock VLC (Qt) | Ondrane (Rust + Slint) |
 | --- | --- | --- |
-| **Media engine** | C libVLC + plugin scan | **Pure-Rust engine**: MP4/MOV, MKV/WebM, MPEG-TS, AVI, Ogg; H.264, HEVC (10-bit), AV1, VP8/VP9, MPEG-2; AAC, AC-3/E-AC-3, Opus, Vorbis, MP3, FLAC. Audio-clocked A/V sync, 10-band equalizer, track languages, SRT/VTT/ASS subtitles, HTTP(S) streams (pure-Rust TLS) |
+| **Media engine** | C libVLC + plugin scan | **Pure-Rust engine**: MP4/MOV, MKV/WebM, MPEG-TS, AVI, Ogg; H.264, HEVC (10-bit), AV1, VP8/VP9, MPEG-2; AAC, AC-3/E-AC-3, Opus, Vorbis, MP3, FLAC. Audio-clocked A/V sync, 10-band equalizer, track languages, SRT/VTT/ASS subtitles, HTTP(S) streams (pure-Rust TLS), H.264 decoding on the graphics card on Windows (Media Foundation, HEVC when the HEVC Video Extensions are installed) |
 | **UI stack** | Qt widgets / legacy skin bitmap engine | **Declarative GPU-rendered Slint UI** with 6 built-in themes (**Catppuccin**, **Dracula**, **Nord**, **Gruvbox**, **Tokyo Night**, **Rosé Pine**) + custom JSON skins |
 | **Windows dialogs & registry** | Qt file dialogs / heavy wrappers | **Direct Win32 FFI** (`GetOpenFileNameW`, `GetSaveFileNameW`, `SHBrowseForFolderW`, `RegGetValueW`, `SetDllDirectoryW`, `ShellExecuteW`, `SetThreadExecutionState`) — zero PowerShell, zero flashing console windows |
 | **Linux integration** | Partial Qt abstraction | **Native Wayland XDG Portals** (FileChooser, ScreenCast + PipeWire, Inhibit), StatusNotifier tray & D-Bus inhibit |
 | **Seekbar preview & posters** | None out of the box | **SHA-1 keyed sprite-sheet cache & background poster worker** with frame-sequence sync |
 | **Music waveform** | Flat progress slider | **Pure-Rust acoustic RMS waveform** (direct RIFF/WAVE PCM/float parsing) + smooth deterministic fallback for streams |
 | **Playlists** | C module pipeline | **Pure-Rust parser** with BOM handling, `file://` decoding, and auto-detection for **M3U / M3U8 / PLS / XSPF** |
-| **Chromecast discovery** | Avahi / libmicrodns external plugins | **Pure-Rust mDNS (`_googlecast._tcp.local`)** LAN scanner |
+| **Chromecast** | Avahi / libmicrodns plugins + stream output chain | **Pure-Rust mDNS discovery and Cast v2 client** (TLS, built-in HTTP server for local files; the Chromecast must support the file’s codecs) |
 | **Web remote & scrobbling** | Lua HTTP daemon + C module | **Built-in pure-Rust HTTP remote** (HTTP Basic Auth, responsive mobile UI) & **Last.fm / Libre.fm Audioscrobbler v1.2** |
 | **Settings UX** | Overwhelming flat tree | **Clean 3-pillar settings** (App · Media · System), instant search, Basic/Advanced toggle & custom toolbar builder |
 

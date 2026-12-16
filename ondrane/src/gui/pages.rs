@@ -1213,8 +1213,8 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
                     1
                 },
             ));
-            if cfg!(target_os = "linux") && s.app.interface.embedded_video {
-                r.push(info("On Linux, hardware decoding is available when video plays in a separate window."));
+            if cfg!(target_os = "linux") {
+                r.push(info("Hardware decoding uses the graphics card on Windows. On Linux, video is decoded by the processor."));
             }
             r.push(od(
                 s,

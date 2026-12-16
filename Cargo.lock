@@ -4525,7 +4525,7 @@ dependencies = [
 
 [[package]]
 name = "ondrane"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "cpal",
  "directories",
@@ -4557,6 +4557,7 @@ dependencies = [
  "tray-icon",
  "ureq",
  "url",
+ "windows",
  "winresource",
  "zbus",
 ]
@@ -8031,7 +8032,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "flate2",
  "ico",
