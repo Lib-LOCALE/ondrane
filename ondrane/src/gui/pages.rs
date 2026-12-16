@@ -364,7 +364,7 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
                 "app.devmode",
                 "Developer mode",
                 g.developer_mode,
-                "Verbose libVLC messages on the console and the advanced options shown by default.",
+                "Verbose engine messages on the console and the advanced options shown by default.",
             ));
             r.push(toggle("app.savelog", "Save a log", g.save_log));
             if g.save_log {
@@ -410,7 +410,7 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
                 "ui.embedded",
                 "Play video inside main window",
                 i.embedded_video,
-                "Off: libVLC shows the video in its own window.",
+                "Off: no video is drawn in the window (audio only).",
             ));
             r.push(od(
                 s,
@@ -1370,10 +1370,8 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
             }
             r.push(header("Engine"));
             r.push(info_owned(format!(
-                "libVLC: {}",
-                crate::engine::find_libvlc()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_else(|| tr("not found"))
+                "Ondrane engine {} (pure Rust)",
+                env!("CARGO_PKG_VERSION")
             )));
         }
     }

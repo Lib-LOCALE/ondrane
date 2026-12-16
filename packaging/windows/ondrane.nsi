@@ -1,13 +1,13 @@
 ; Ondrane Windows installer (NSIS 3). Built by `cargo xtask windows-installer`
 ; (equivalent to: makensis -DVERSION=x.y.z -DSRC=<staged Ondrane folder> ondrane.nsi)
-; Per-user install: no admin rights needed. VLC 3 is installed separately.
+; Per-user install: no admin rights needed. Nothing else to install: the media engine is built in.
 Unicode true
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
 
 !define APP "Ondrane"
 !ifndef VERSION
-  !define VERSION "0.2.0"
+  !define VERSION "26.12.1"
 !endif
 !ifndef SRC
   !define SRC "Ondrane"
@@ -37,7 +37,7 @@ VIAddVersionKey "LegalCopyright" "MIT licence, Ondrane Contributors"
 !define MUI_UNICON "${SRC}\ondrane.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Welcome to Ondrane ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "Ondrane is a modern, pure Rust interface based on the Juxtopposed redesign for the VLC engine.$\r$\n$\r$\nPowered by Slint UI and native libVLC bindings written entirely in Rust.$\r$\n$\r$\nNo admin rights are needed: Ondrane installs just for your user account."
+!define MUI_WELCOMEPAGE_TEXT "Ondrane is a modern media player written in pure Rust, based on the Juxtopposed VLC redesign.$\r$\n$\r$\nSlint interface and a built-in pure-Rust media engine: nothing else to install.$\r$\n$\r$\nNo admin rights are needed: Ondrane installs just for your user account."
 !define MUI_LICENSEPAGE_TEXT_TOP "Ondrane is free and open source (MIT)."
 !define MUI_COMPONENTSPAGE_SMALLDESC
 !define MUI_FINISHPAGE_RUN "$INSTDIR\ondrane.exe"

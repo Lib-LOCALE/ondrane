@@ -365,7 +365,7 @@ fn pick<T: Copy>(list: &[(&str, T)], i: i64) -> T {
 }
 
 /// "#RRGGBB" → 0xRRGGBB for `--freetype-*-color`. Defaults to white if invalid.
-fn color_int(hex: &str) -> u32 {
+pub fn color_int(hex: &str) -> u32 {
     let clean = hex.trim().trim_start_matches('#');
     if clean.is_empty() {
         0x00FF_FFFF
