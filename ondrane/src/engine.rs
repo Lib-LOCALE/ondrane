@@ -16,6 +16,8 @@ mod cast;
 mod ext;
 mod lazy;
 mod media;
+#[cfg(windows)]
+mod mf;
 mod net;
 mod picture;
 mod playback;
@@ -87,11 +89,15 @@ pub struct VlcEngine {
 impl VlcEngine {
     /// The engine with audio output.
     pub fn load() -> Result<Self, EngineError> {
+        #[cfg(windows)]
+        mf::register();
         Ok(Self { audio: true })
     }
 
     /// Without audio output (thumbnails, posters).
     pub fn load_headless() -> Result<Self, EngineError> {
+        #[cfg(windows)]
+        mf::register();
         Ok(Self { audio: false })
     }
 
@@ -257,6 +263,9 @@ impl VlcPlayer {
             .ok_or_else(|| EngineError::MediaCreationError(target.to_string()))?;
         self.stop();
         let opts = media::OpenOptions::parse(options);
+        if let Some(on) = opts.hardware {
+            filmcraft_codecs::hw::set_hardware_decoding(on);
+        }
         let id = self.shared.session.fetch_add(1, Ordering::SeqCst) + 1;
         self.shared.set_state(PlaybackState::Opening);
         self.shared.length_ms.store(-1, Ordering::SeqCst);

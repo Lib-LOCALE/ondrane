@@ -102,6 +102,8 @@ pub struct OpenOptions {
     pub sub_file: Option<PathBuf>,
     /// Play on the Chromecast at this address instead of here.
     pub cast: Option<(String, u16)>,
+    /// Hardware decoding allowed (`:avcodec-hw=none` turns it off).
+    pub hardware: Option<bool>,
 }
 
 impl OpenOptions {
@@ -127,6 +129,7 @@ impl OpenOptions {
                 "sub-language" => o.sub_language = langs(),
                 "sub-file" if !value.is_empty() => o.sub_file = local_path(value),
                 "sout" => o.cast = parse_chromecast(value),
+                "avcodec-hw" => o.hardware = Some(value != "none"),
                 _ => {}
             }
         }
