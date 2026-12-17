@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use filmcraft_media::{FrameRequest, SharedReader, SharedSource};
+use filmcraft_media::{ByteReader, FrameRequest, MediaSource, SharedReader, SharedSource};
 
 use super::lazy::{LazyMkv, LiveSubs};
 use super::subs::SubTrack;
@@ -211,9 +211,22 @@ pub fn open(target: &Target) -> Result<Media, String> {
             filmcraft_media::reader::FileReader::open(path)
                 .map_err(|e| format!("{}: {e}", path.display()))?,
         ),
-        Target::Url(url) => {
-            Arc::new(super::net::HttpReader::open(url).map_err(|e| format!("{url}: {e}"))?)
-        }
+        Target::Url(url) if super::live::is_playlist_url(url) => return open_live(url),
+        Target::Url(url) => match super::net::HttpReader::open(url) {
+            Ok(r) => {
+                let mut head = [0u8; 16];
+                let n = head.len().min(r.len() as usize);
+                if r.read_at(0, &mut head[..n]).is_ok()
+                    && super::live::looks_like_playlist(&head[..n])
+                {
+                    return open_live(url);
+                }
+                Arc::new(r)
+            }
+            // no ranges: an endless stream (web radio)
+            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => return open_live(url),
+            Err(e) => return Err(format!("{url}: {e}")),
+        },
     };
     let name = target.name();
     let matroska = is_matroska(&reader);
@@ -271,6 +284,29 @@ pub fn open(target: &Target) -> Result<Media, String> {
         subtitles,
         title,
         live_subs,
+    })
+}
+
+/// An HLS playlist, an M3U/PLS playlist or an endless stream.
+fn open_live(url: &str) -> Result<Media, String> {
+    let src = super::live::open(url).map_err(|e| format!("{url}: {e}"))?;
+    let title = src.title.clone();
+    let info = src.info().clone();
+    let audio_names = info
+        .audio_streams
+        .iter()
+        .enumerate()
+        .map(|(i, a)| describe_audio(i, &a.codec, a.channels, ""))
+        .collect::<Vec<_>>();
+    Ok(Media {
+        length_ms: (info.duration.seconds() * 1000.0).round() as i64,
+        has_video: info.video.is_some(),
+        audio_langs: vec![String::new(); audio_names.len()],
+        audio_names,
+        subtitles: Vec::new(),
+        title,
+        live_subs: None,
+        source: Arc::new(src),
     })
 }
 

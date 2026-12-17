@@ -41,7 +41,7 @@ Stock VLC delegates almost everything (UI, dialogs, discovery, skins, preference
 
 | Capability | Stock VLC (Qt) | Ondrane (Rust + Slint) |
 | --- | --- | --- |
-| **Media engine** | C libVLC + plugin scan | **Pure-Rust engine**: MP4/MOV, MKV/WebM, MPEG-TS, AVI, Ogg; H.264, HEVC (10-bit), AV1, VP8/VP9, MPEG-2; AAC, AC-3/E-AC-3, Opus, Vorbis, MP3, FLAC. Audio-clocked A/V sync, 10-band equalizer, track languages, SRT/VTT/ASS subtitles, HTTP(S) streams (pure-Rust TLS), H.264 decoding on the graphics card on Windows (Media Foundation, HEVC when the HEVC Video Extensions are installed) |
+| **Media engine** | C libVLC + plugin scan | **Pure-Rust engine**: MP4/MOV, MKV/WebM, MPEG-TS, AVI, Ogg; H.264, HEVC (10-bit), AV1, VP8/VP9, MPEG-2; AAC, AC-3/E-AC-3, Opus, Vorbis, MP3, FLAC. Audio-clocked A/V sync, 10-band equalizer, track languages, SRT/VTT/ASS subtitles, HTTP(S) streams (pure-Rust TLS), HLS playlists (live and on demand, MPEG-TS segments) and web radios (MP3, AAC, M3U/PLS), H.264 decoding on the graphics card on Windows (Media Foundation, HEVC when the HEVC Video Extensions are installed) |
 | **UI stack** | Qt widgets / legacy skin bitmap engine | **Declarative GPU-rendered Slint UI** with 6 built-in themes (**Catppuccin**, **Dracula**, **Nord**, **Gruvbox**, **Tokyo Night**, **Rosé Pine**) + custom JSON skins |
 | **Windows dialogs & registry** | Qt file dialogs / heavy wrappers | **Direct Win32 FFI** (`GetOpenFileNameW`, `GetSaveFileNameW`, `SHBrowseForFolderW`, `RegGetValueW`, `SetDllDirectoryW`, `ShellExecuteW`, `SetThreadExecutionState`) — zero PowerShell, zero flashing console windows |
 | **Linux integration** | Partial Qt abstraction | **Native Wayland XDG Portals** (FileChooser, ScreenCast + PipeWire, Inhibit), StatusNotifier tray & D-Bus inhibit |
@@ -72,7 +72,7 @@ Download packages and checksums from [**Releases**](https://github.com/Lib-LOCAL
 ## Features & Showcase
 
 - **Unified Library & Player** — Switch seamlessly between Home (*Continue Watching*, *Listen Again*, *Frequently Visited Folders*), Videos, Music, Network Streams, Playlists (`.m3u`, `.m3u8`, `.pls`, `.xspf`), and Recent History.
-- **Audio & Video Precision** — 10-band equalizer with presets, replay gain, spatial/stereo widening, pitch shift, hardware decoding toggle, video color adjustments, crop/zoom/aspect ratio, snapshots with instant preview, and HTTP(S) streaming read with range requests (big Matroska files are streamed without a full index).
+- **Audio & Video Precision** — 10-band equalizer with presets, replay gain, spatial/stereo widening, pitch shift, hardware decoding toggle, video color adjustments, crop/zoom/aspect ratio, snapshots with instant preview, HTTP(S) streaming read with range requests (big Matroska files are streamed without a full index), HLS live and on-demand playlists and endless web radio streams.
 - **Batch Subtitle Matcher** — Match external `.srt` / `.ass` / `.vtt` subtitle files to whole episode folders in one click.
 - **Bilingual UI** — Complete English & French translations bundled directly into the binary.
 - **Original Identity & Showcase** — Vector graphics, UI plates, motion presentation, and original synth soundtrack crafted with **VectorCraft**, **PhotoCraft**, **EffectCraft**, and **SoundCraft** ([brand details](assets/branding/BRIEF.md) · [local MP4](docs/ondrane-showcase.mp4)).

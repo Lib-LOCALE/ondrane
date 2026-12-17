@@ -16,6 +16,12 @@ Linux with a COSMIC Wayland desktop, CPU-rendered Slint, and libVLC 3.0.20:
 
 The inherited Linux integration was also previously exercised with COSMIC’s real screen selector at 2560×1440, a USB webcam/microphone, NVIDIA OpenGL UI rendering and separate-window VDPAU playback. Those device checks predate the Ondrane rename and are not substitutes for retesting on another machine. The rename campaign uses software rendering to keep other GPU workloads available.
 
+## Network streams, 17 December 2026
+
+- Local tests (CI too): an on-demand HLS playlist (play, seek, end), a live HLS playlist whose window slides every second with timestamp restarts, and a web radio behind a PLS playlist (endless MP3 without ranges, ID3 tag, reconnection).
+- Real Internet streams (ignored tests and the desktop scenario `desktop_stream`): FIP in MP3, AAC and live HLS play with sound; a 1080p60 H.264 + AAC on-demand HLS stream opens in 0.4 s and seeks to 5 min in 0.7 s.
+- Not supported: HLS in fragmented MP4, encrypted HLS, alternate audio renditions in separate playlists, Ogg web radios.
+
 ## Automated CI
 
 The public workflow builds and tests Linux and Windows. Linux runs isolated FileChooser/ScreenCast protocol tests, synthetic capture transport, and headless Wayland/X11 desktop scenarios. The headless runner uses a PulseAudio null sink so missing physical sound hardware does not create native audio-error dialogs during input tests. Its software renderer does not test physical GPU acceleration or a user’s actual screen-sharing permission dialog. Passing CI does not establish Windows hardware playback or device parity; native runtime/peripheral tests remain separate.
