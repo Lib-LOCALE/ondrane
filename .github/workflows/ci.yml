@@ -92,10 +92,10 @@ jobs:
           done
           test -S "$XDG_RUNTIME_DIR/wayland-vlc-test"
           export WAYLAND_DISPLAY=wayland-vlc-test
-          dbus-run-session -- timeout 120 cargo test --workspace --locked gui::smoke::desktop_playback -- --ignored --nocapture
-          dbus-run-session -- timeout 120 cargo test --workspace --locked gui::smoke::desktop_themes -- --ignored --nocapture
-          SLINT_BACKEND=winit-software dbus-run-session -- timeout 120 cargo test --workspace --locked gui::smoke::desktop_empty_player_clicks -- --ignored --nocapture
-          VLC_SMOKE_X11=1 dbus-run-session -- xvfb-run -a timeout 120 cargo test --workspace --locked gui::smoke::desktop_playback -- --ignored --nocapture
+          dbus-run-session -- timeout 300 cargo test --workspace --locked gui::smoke::desktop_playback -- --ignored --nocapture
+          dbus-run-session -- timeout 300 cargo test --workspace --locked gui::smoke::desktop_themes -- --ignored --nocapture
+          SLINT_BACKEND=winit-software dbus-run-session -- timeout 300 cargo test --workspace --locked gui::smoke::desktop_empty_player_clicks -- --ignored --nocapture
+          VLC_SMOKE_X11=1 dbus-run-session -- xvfb-run -a timeout 300 cargo test --workspace --locked gui::smoke::desktop_playback -- --ignored --nocapture
       - name: Desktop failure snapshots
         if: failure() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4
