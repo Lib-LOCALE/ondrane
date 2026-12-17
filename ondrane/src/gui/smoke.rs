@@ -494,3 +494,60 @@ fn desktop_subtitles() {
     );
     app.run().unwrap();
 }
+
+#[test]
+#[ignore = "requires a live desktop, Internet access, VLC_SMOKE_STREAM (a stream address) and VLC_SMOKE_OUTPUT"]
+fn desktop_stream() {
+    let url = std::env::var("VLC_SMOKE_STREAM").expect("set VLC_SMOKE_STREAM");
+    let shot = std::env::var("VLC_SMOKE_SHOT").unwrap_or_else(|_| "07-stream".into());
+    let mut settings = OndraneSettings::default();
+    settings.app.global.check_updates = false;
+    settings.set_extra("lib.single", false);
+    settings.set_extra("ui.xwayland", std::env::var_os("VLC_SMOKE_X11").is_some());
+    let (tx, rx) = std::sync::mpsc::channel();
+    tx.send(Some(VlcEngine::load().unwrap())).unwrap();
+    let app = GuiApp::new(
+        rx,
+        settings,
+        ToolbarConfig::default(),
+        vec![url],
+        None,
+        false,
+    )
+    .unwrap();
+    let c = app.controller.clone();
+    let timer = slint::Timer::default();
+    let start = Instant::now();
+    let mut first: Option<(Instant, i64)> = None;
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(200),
+        move || {
+            let Some(p) = c.player() else { return };
+            if p.state() != PlaybackState::Playing {
+                assert!(
+                    start.elapsed() < Duration::from_secs(20),
+                    "not playing: {:?}",
+                    p.state()
+                );
+                return;
+            }
+            let (at, t0) = *first.get_or_insert((Instant::now(), p.time_ms()));
+            if at.elapsed() < Duration::from_secs(6) {
+                return;
+            }
+            let advanced = p.time_ms() - t0;
+            eprintln!(
+                "stream: length {} ms, advanced {advanced} ms in {:?}, video {:?}, title {:?}",
+                p.length_ms(),
+                at.elapsed(),
+                p.video_dimensions(),
+                p.media_meta(0)
+            );
+            assert!(advanced > 5000, "time advanced {advanced} ms");
+            capture(&c, &shot);
+            slint::quit_event_loop().unwrap();
+        },
+    );
+    app.run().unwrap();
+}

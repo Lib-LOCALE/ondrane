@@ -446,7 +446,13 @@ impl Ctx {
         let paused = self.paused.load(Ordering::SeqCst);
         let start = self.shared.now_ms().max(0.0) / 1000.0;
         let title = media.title.clone().unwrap_or_else(|| target.name());
-        let ctype = cast::content_type(&target.name());
+        let info = media.source.info();
+        let ctype = match info.container.as_str() {
+            "HLS" => "application/x-mpegurl",
+            "Stream" if info.audio_streams.first().is_some_and(|a| a.codec == "AAC") => "audio/aac",
+            "Stream" => "audio/mpeg",
+            _ => cast::content_type(&target.name()),
+        };
         if let Err(e) = link.load(&url, ctype, &title, start, !paused) {
             return fail(e.to_string());
         }

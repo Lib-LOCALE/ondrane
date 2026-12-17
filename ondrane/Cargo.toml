@@ -28,6 +28,7 @@ cpal = "0.18"
 filmcraft-isobmff = "0.9"
 filmcraft-color = "0.9"
 filmcraft-opus = "0.9"
+filmcraft-mpegts = "0.9"
 symphonia = { version = "0.5", default-features = false }
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }

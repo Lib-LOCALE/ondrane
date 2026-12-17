@@ -15,6 +15,7 @@ mod audio;
 mod cast;
 mod ext;
 mod lazy;
+mod live;
 mod media;
 #[cfg(windows)]
 mod mf;
