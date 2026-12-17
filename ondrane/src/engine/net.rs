@@ -23,6 +23,16 @@ pub fn is_http(target: &str) -> bool {
 }
 
 fn agent() -> ureq::Agent {
+    agent_with(Some(Duration::from_secs(30)), None)
+}
+
+/// An agent for endless bodies (radio streams): no limit on the whole body,
+/// only on each read.
+pub(super) fn stream_agent() -> ureq::Agent {
+    agent_with(None, Some(Duration::from_secs(20)))
+}
+
+fn agent_with(body: Option<Duration>, per_read: Option<Duration>) -> ureq::Agent {
     static TLS: Once = Once::new();
     TLS.call_once(|| {
         let _ = rustls::crypto::CryptoProvider::install_default(rustls_rustcrypto::provider());
@@ -30,11 +40,52 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_response(Some(Duration::from_secs(20)))
-        .timeout_recv_body(Some(Duration::from_secs(30)))
+        .timeout_recv_body(body)
+        .timeout_per_read(per_read)
         .user_agent(concat!("Ondrane/", env!("CARGO_PKG_VERSION")))
         .http_status_as_error(false)
         .build()
         .new_agent()
+}
+
+/// The whole body of `url` (a playlist, a stream segment), with its content
+/// type. Retried a few times.
+pub(super) fn get(url: &str, limit: u64) -> io::Result<(String, Vec<u8>)> {
+    let agent = agent();
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        let r = (|| {
+            let resp = agent.get(url).call().map_err(io::Error::other)?;
+            let status = resp.status().as_u16();
+            if status != 200 {
+                return Err(io::Error::other(format!("HTTP {status}")));
+            }
+            let ctype = content_type(resp.headers());
+            let mut body = Vec::new();
+            resp.into_body()
+                .into_reader()
+                .take(limit)
+                .read_to_end(&mut body)?;
+            Ok((ctype, body))
+        })();
+        match r {
+            Err(_) if tries < 3 => std::thread::sleep(Duration::from_millis(300 * tries)),
+            r => return r,
+        }
+    }
+}
+
+/// The lowercased media type of a response, without parameters.
+pub(super) fn content_type(h: &ureq::http::HeaderMap) -> String {
+    h.get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
 }
 
 #[derive(Default)]
