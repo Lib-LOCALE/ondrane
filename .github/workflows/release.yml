@@ -46,7 +46,7 @@ jobs:
             fi
           done
           sudo apt-get update
-          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libasound2-dev
       - run: cargo build --release --locked -p ondrane
       - run: cargo xtask licenses
       - name: Prepare distribution
