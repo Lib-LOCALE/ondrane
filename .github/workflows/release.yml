@@ -136,7 +136,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   publish:
-    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.release_tag, 'v')
+    # Le Flatpak est un bonus : son échec ne doit plus bloquer les archives Windows et Linux.
+    if: always() && needs.package.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.release_tag, 'v'))
     needs: [package, flatpak]
     runs-on: ubuntu-24.04
     steps:
