@@ -7,7 +7,7 @@ Unicode true
 
 !define APP "Ondrane"
 !ifndef VERSION
-  !define VERSION "26.12.3"
+  !define VERSION "26.12.4"
 !endif
 !ifndef SRC
   !define SRC "Ondrane"
