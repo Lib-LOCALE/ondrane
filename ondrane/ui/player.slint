@@ -518,7 +518,7 @@ export component VideoCanvas inherits Rectangle {
     }
     // Settings › Video › Framing: scale to the window (fit / fill) or a fixed
     // zoom (1:4 … 2:1) aligned in the window.
-    if AppState.has-frame && (!AppState.audio-mode || AppState.visualizer): Image {
+    if AppState.has-frame && !AppState.audio-mode: Image {
         property <float> factor: AppState.video-zoom == 2 ? 0.25 : AppState.video-zoom == 3 ? 0.5 : AppState.video-zoom == 5 ? 2.0 : 1.0;
         property <bool> fixed: !AppState.video-scale || AppState.video-zoom >= 2;
         property <int> align: AppState.video-align;
@@ -547,39 +547,15 @@ export component VideoCanvas inherits Rectangle {
         horizontal-alignment: center;
         wrap: word-wrap;
     }
-    // recording / streaming / casting badges
-    if AppState.recording || AppState.streaming-url != "" || AppState.cast-name != "": HorizontalLayout {
+    // casting badge
+    if AppState.cast-name != "": HorizontalLayout {
         x: 14px;
         y: 14px;
         width: parent.width - 28px;
         height: 30px;
         spacing: 8px;
         alignment: end;
-        if AppState.recording: Rectangle {
-            width: rec-row.preferred-width + 20px;
-            border-radius: 15px;
-            background: #000000b0;
-            rec-row := HorizontalLayout {
-                x: 10px;
-                spacing: 6px;
-                Rectangle {
-                    y: 10px;
-                    width: 10px;
-                    height: 10px;
-                    border-radius: 5px;
-                    background: #FF3636;
-                }
-                Text {
-                    text: "REC";
-                    font-family: Theme.font;
-                    font-size: 13px;
-                    font-weight: 600;
-                    color: #FFFFFF;
-                    vertical-alignment: center;
-                }
-            }
-        }
-        if AppState.streaming-url != "" || AppState.cast-name != "": Rectangle {
+        Rectangle {
             width: st-row.preferred-width + 20px;
             border-radius: 15px;
             background: #000000b0;
@@ -590,10 +566,10 @@ export component VideoCanvas inherits Rectangle {
                     y: 5px;
                     width: 20px;
                     height: 20px;
-                    icon: AppState.cast-name != "" ? Icons.tv-active : Icons.streaming-active;
+                    icon: Icons.tv-active;
                 }
                 Text {
-                    text: AppState.cast-name != "" ? AppState.cast-name : AppState.streaming-url;
+                    text: AppState.cast-name;
                     font-family: Theme.font;
                     font-size: 13px;
                     color: #FFFFFF;
@@ -603,7 +579,7 @@ export component VideoCanvas inherits Rectangle {
         }
     }
     // Player - Music: artwork + "title - artist"
-    if AppState.audio-mode && !(AppState.visualizer && AppState.has-frame): Rectangle {
+    if AppState.audio-mode: Rectangle {
         property <length> side: min(parent.width * 0.6, parent.height - 220px);
         Rectangle {
             x: (parent.width - parent.side) / 2;

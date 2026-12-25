@@ -13,7 +13,9 @@ use thiserror::Error;
 
 mod audio;
 mod cast;
-mod ext;
+mod effects;
+mod events;
+mod fmp4;
 mod lazy;
 mod live;
 mod media;
@@ -24,7 +26,8 @@ mod picture;
 mod playback;
 mod subs;
 
-pub use ext::{DialogEvent, DialogId, PlayerEvent, PlayerEvents, RendererDiscovery, RendererItem};
+pub use effects::{Compressor, Effects, ReplayGain, ReplayGainMode, Widen};
+pub use events::{PlayerEvent, PlayerEvents};
 pub use media::FrameGrabber;
 
 use audio::AudioOut;
@@ -83,11 +86,11 @@ pub struct AudioDevice {
 }
 
 /// The playback engine. Cheap to create: every player owns its own threads.
-pub struct VlcEngine {
+pub struct MediaEngine {
     audio: bool,
 }
 
-impl VlcEngine {
+impl MediaEngine {
     /// The engine with audio output.
     pub fn load() -> Result<Self, EngineError> {
         #[cfg(windows)]
@@ -107,12 +110,12 @@ impl VlcEngine {
     }
 
     /// Create a player whose decoded frames go to the frame callback.
-    pub fn create_player(&self) -> Result<VlcPlayer, EngineError> {
+    pub fn create_player(&self) -> Result<MediaPlayer, EngineError> {
         self.create_player_with(true)
     }
 
-    pub fn create_player_with(&self, render_frames: bool) -> Result<VlcPlayer, EngineError> {
-        Ok(VlcPlayer::new(render_frames, self.audio))
+    pub fn create_player_with(&self, render_frames: bool) -> Result<MediaPlayer, EngineError> {
+        Ok(MediaPlayer::new(render_frames, self.audio))
     }
 }
 
@@ -144,7 +147,10 @@ pub(crate) struct Shared {
     channel_mode: AtomicI32,
     /// Equalizer: None = flat/off, else (preamp dB, 10 band gains in dB).
     eq: Mutex<Option<(f32, [f32; 10])>>,
-    eq_serial: AtomicU64,
+    /// Other sound effects, and the replay gain tags of the current media.
+    effects: Mutex<(Effects, ReplayGain)>,
+    /// Bumped when the equalizer or the effects change.
+    sound_serial: AtomicU64,
     picture: Mutex<Picture>,
     subtitle_text: Mutex<String>,
     events: PlayerEvents,
@@ -173,13 +179,19 @@ impl Shared {
     pub(crate) fn generation(&self) -> u64 {
         self.generation.load(Ordering::SeqCst)
     }
+    pub(crate) fn update_effects(&self, f: impl FnOnce(&mut (Effects, ReplayGain))) {
+        if let Ok(mut e) = self.effects.lock() {
+            f(&mut e);
+        }
+        self.sound_serial.fetch_add(1, Ordering::SeqCst);
+    }
     pub(crate) fn now_ms(&self) -> f64 {
         self.clock.lock().map(|c| c.now_ms()).unwrap_or(0.0)
     }
 }
 
 /// A media player: playback, volume, tracks, equalizer and video frames.
-pub struct VlcPlayer {
+pub struct MediaPlayer {
     shared: Arc<Shared>,
     pub video_buffer_state: Arc<Mutex<VideoBufferState>>,
     pub(crate) frame_epoch: Arc<AtomicU64>,
@@ -187,7 +199,7 @@ pub struct VlcPlayer {
     session: Mutex<Option<Session>>,
 }
 
-impl VlcPlayer {
+impl MediaPlayer {
     fn new(render_frames: bool, audio: bool) -> Self {
         let video = Arc::new(Mutex::new(VideoBufferState {
             width: 0,
@@ -210,7 +222,8 @@ impl VlcPlayer {
             sub_delay_ms: AtomicI64::new(0),
             channel_mode: AtomicI32::new(0),
             eq: Mutex::new(None),
-            eq_serial: AtomicU64::new(0),
+            effects: Mutex::new(Default::default()),
+            sound_serial: AtomicU64::new(0),
             picture: Mutex::new(Picture::default()),
             subtitle_text: Mutex::new(String::new()),
             events: PlayerEvents::default(),
@@ -523,7 +536,13 @@ impl VlcPlayer {
         if let Ok(mut e) = self.shared.eq.lock() {
             *e = eq;
         }
-        self.shared.eq_serial.fetch_add(1, Ordering::SeqCst);
+        self.shared.sound_serial.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Replay gain, normalization, compressor and stereo widening. Applies at
+    /// once, also to the media opened later.
+    pub fn set_effects(&self, effects: Effects) {
+        self.shared.update_effects(|e| e.0 = effects);
     }
 
     // ------------------------------------------------------------------------
@@ -662,9 +681,6 @@ impl VlcPlayer {
         );
     }
 
-    /// Deinterlacing is not needed by the decoders we ship (progressive output).
-    pub fn set_deinterlace(&self, _mode: Option<&str>) {}
-
     /// Redraw the current frame with new picture settings while paused.
     fn repaint(&self) {
         if self.shared.state() != PlaybackState::Playing {
@@ -715,20 +731,12 @@ impl VlcPlayer {
         self.with_session(|s| s.meta(field)).flatten()
     }
 
-    // ------------------------------------------------------------------------
-    // Casting (not available without libVLC's stream output)
-    // ------------------------------------------------------------------------
-
-    pub fn set_renderer(&self, item: Option<&RendererItem>) -> bool {
-        item.is_none()
-    }
-
     pub fn take_event(&self) -> Option<PlayerEvent> {
         self.shared.events.take()
     }
 }
 
-impl Drop for VlcPlayer {
+impl Drop for MediaPlayer {
     fn drop(&mut self) {
         self.stop();
     }
@@ -740,7 +748,7 @@ mod tests {
 
     #[test]
     fn player_defaults() {
-        let engine = VlcEngine::load_headless().unwrap();
+        let engine = MediaEngine::load_headless().unwrap();
         assert!(!engine.version().is_empty());
         let player = engine.create_player().unwrap();
         assert_eq!(player.state(), PlaybackState::Idle);
@@ -756,7 +764,10 @@ mod tests {
 
     #[test]
     fn rejects_unknown_targets() {
-        let player = VlcEngine::load_headless().unwrap().create_player().unwrap();
+        let player = MediaEngine::load_headless()
+            .unwrap()
+            .create_player()
+            .unwrap();
         assert!(player.open("dvd:///dev/sr0").is_err());
     }
 }

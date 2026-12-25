@@ -127,7 +127,7 @@ pub fn build(c: &Rc<Controller>, id: &str) -> (Vec<MenuEntry>, f32) {
                 let none = if c.st.borrow().settings.ob("cast.discover") {
                     "Searching for cast devices…"
                 } else {
-                    "Device discovery is off (Settings › Recording)"
+                    "Device discovery is off (Settings › Casting)"
                 };
                 b.push("none", "", none, "").enabled = false;
             }

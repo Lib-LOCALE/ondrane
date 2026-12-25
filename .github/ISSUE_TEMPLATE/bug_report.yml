@@ -5,8 +5,8 @@ body:
   - type: input
     id: versions
     attributes:
-      label: Ondrane and VLC versions
-      placeholder: "Ondrane 0.2.0, VLC 3.0.x"
+      label: Ondrane version
+      placeholder: "Ondrane 26.12.05"
     validations:
       required: true
   - type: input
