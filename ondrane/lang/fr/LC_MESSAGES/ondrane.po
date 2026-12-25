@@ -808,9 +808,6 @@ msgstr "Affiche l'assistant (dossier multimédia, thème et couleur) au prochain
 msgid "Diagnostics"
 msgstr "Diagnostic"
 
-msgid "Developer mode"
-msgstr "Mode développeur"
-
 msgid "Reset all settings"
 msgstr "Réinitialiser tous les réglages"
 
@@ -1818,9 +1815,6 @@ msgstr "Le moteur de lecture n’a pas pu démarrer."
 
 msgid "The playback engine could not restart: {}"
 msgstr "Le moteur de lecture n’a pas pu redémarrer : {}"
-
-msgid "The advanced options are shown by default."
-msgstr "Les options avancées s’affichent par défaut."
 
 msgid "Artwork"
 msgstr "Pochettes"

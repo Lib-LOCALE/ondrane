@@ -36,8 +36,6 @@ pub struct AppGlobalSettings {
     pub show_error_dialogs: bool,
     /// Automatically check for application updates
     pub check_updates: bool,
-    /// Developer mode: advanced options shown by default
-    pub developer_mode: bool,
     /// Has completed initial onboarding and profile selection
     pub onboarding_completed: bool,
 }
@@ -53,7 +51,6 @@ impl Default for AppGlobalSettings {
             start_minimized: false,
             show_error_dialogs: true,
             check_updates: true,
-            developer_mode: false,
             onboarding_completed: true, // Default to true so existing runs aren't blocked, but toggleable
         }
     }

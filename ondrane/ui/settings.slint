@@ -563,7 +563,8 @@ export component SettingsModal inherits Rectangle {
             Rectangle {
                 height: 30px;
             }
-            Rectangle {
+            // the only page with advanced options
+            if AppState.settings-page == 0: Rectangle {
                 height: 48px;
                 border-radius: 4px;
                 background: ata.has-hover ? Theme.bg-a2 : Theme.bg-a5;
