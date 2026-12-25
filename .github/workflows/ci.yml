@@ -108,6 +108,9 @@ jobs:
       - name: Smoke test
         run: |
           cargo run --release -p ondrane -- --version
+      - name: Flatpak sources match Cargo.lock
+        if: runner.os == 'Linux'
+        run: cargo xtask flatpak-sources && git diff --exit-code --stat -- packaging/flatpak/cargo-sources.json
       - name: Collect distribution notices
         run: cargo xtask licenses
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
