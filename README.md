@@ -19,16 +19,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Lib-LOCALE/ondrane/releases/download/v0.2.0/ondrane-showcase.mp4" title="Watch the Full HD presentation video with soundtrack">
-    <img src="docs/ondrane-showcase.gif" alt="Ondrane — Presentation Showcase (Pure Rust + Slint)" width="100%">
-  </a>
+  <a href="docs/ondrane-showcase.mp4"><img src="docs/ondrane-showcase.webp" alt="Ondrane playing a film, opening the equalizer, then the library" width="100%"></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/Lib-LOCALE/ondrane/releases/download/v0.2.0/ondrane-showcase.mp4">
-    <img src="https://img.shields.io/badge/%E2%96%B6%20Watch%20Full%20HD%20Video%20(with%20Sound)-MP4%20720p%20%C2%B7%201.1%20MB-78e3cb?style=for-the-badge&labelColor=101827" alt="Watch Full HD Video (with Sound)">
-  </a>
-</p>
+<p align="center"><sub>Film shown: <a href="https://durian.blender.org/">Sintel</a>, © copyright Blender Foundation | durian.blender.org, CC BY 3.0.</sub></p>
 
 > **Ondrane** is an independent, pure-Rust desktop media player implementing [Juxtopposed](https://www.figma.com/@juxtopposed)'s [*VLC Redesign*](https://www.figma.com/community/file/1691465999134370980/vlc-redesign) (CC BY 4.0) with a GPU-accelerated Slint interface, zero-bloat native OS integrations across Windows and Linux, and pure-Rust engine modules that go well beyond the stock VLC Qt interface.
 > It is not affiliated with or endorsed by [VideoLAN](https://www.videolan.org/videolan/) or Juxtopposed.
@@ -75,7 +69,7 @@ Download packages and checksums from [**Releases**](https://github.com/Lib-LOCAL
 - **Audio & Video Precision** — 10-band equalizer with presets, replay gain, spatial/stereo widening, pitch shift, hardware decoding toggle, video color adjustments, crop/zoom/aspect ratio, snapshots with instant preview, HTTP(S) streaming read with range requests (big Matroska files are streamed without a full index), HLS live and on-demand playlists and endless web radio streams.
 - **Batch Subtitle Matcher** — Match external `.srt` / `.ass` / `.vtt` subtitle files to whole episode folders in one click.
 - **Bilingual UI** — Complete English & French translations bundled directly into the binary.
-- **Original Identity & Showcase** — Vector graphics, UI plates, motion presentation, and original synth soundtrack crafted with **VectorCraft**, **PhotoCraft**, **EffectCraft**, and **SoundCraft** ([brand details](assets/branding/BRIEF.md) · [local MP4](docs/ondrane-showcase.mp4)).
+- **Original Identity & Showcase** — Vector graphics, UI plates and motion assets crafted with **VectorCraft**, **PhotoCraft**, **EffectCraft**, and **SoundCraft** ([brand details](assets/branding/BRIEF.md)).
 
 <details>
 <summary>Screenshots & orbit motion assets</summary>
