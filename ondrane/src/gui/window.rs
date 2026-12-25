@@ -36,7 +36,7 @@ impl Controller {
         self.apply_remote();
         self.apply_scrobbler();
         self.apply_tray();
-        self.start_cast_discovery();
+        self.scan_lan_casts();
     }
 
     pub(super) fn install_window_hooks(self: &Rc<Self>) {

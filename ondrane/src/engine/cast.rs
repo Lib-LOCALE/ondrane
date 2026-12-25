@@ -661,7 +661,7 @@ mod tests {
     /// the file from our HTTP server, then pause and the end are relayed.
     #[test]
     fn casts_a_file_over_tls() {
-        use crate::engine::VlcEngine;
+        use crate::engine::MediaEngine;
         use crate::PlaybackState;
         use rustls::pki_types::pem::PemObject;
         use rustls::pki_types::PrivateKeyDer;
@@ -790,7 +790,10 @@ mod tests {
             seen
         });
 
-        let p = VlcEngine::load_headless().unwrap().create_player().unwrap();
+        let p = MediaEngine::load_headless()
+            .unwrap()
+            .create_player()
+            .unwrap();
         p.open_with_options(
             &file.to_string_lossy(),
             &[format!(":sout=#chromecast{{ip=127.0.0.1,port={port}}}")],

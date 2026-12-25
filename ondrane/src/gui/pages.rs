@@ -1,16 +1,14 @@
 //! Settings pages ("Settings - *" frames) and the quick-settings drawer tabs.
 //! Every row of the Figma pages is bound to a real setting: typed settings,
-//! or the `extra` options of `crate::options` (libVLC instance arguments,
-//! per-media options or application behaviour). `set_*` apply a change and
+//! or the `extra` options of `crate::options` (sound effects, per-media
+//! options or application behaviour). `set_*` apply a change and
 //! report which subsystem must be refreshed.
 
 use super::*;
 use crate::options::{self as opts, Def};
-use crate::settings::{
-    DeinterlaceMode, DoubleClickAction, MiddleClickAction, SkipLoopFilter, SnapshotFormat,
-};
+use crate::settings::{DoubleClickAction, MiddleClickAction, SnapshotFormat};
 
-pub const PAGE_TITLES: [&str; 13] = [
+pub const PAGE_TITLES: [&str; 11] = [
     "Global Settings",
     "Interface Settings",
     "Privacy Settings",
@@ -20,10 +18,8 @@ pub const PAGE_TITLES: [&str; 13] = [
     "Audio Defaults",
     "Subtitle Defaults",
     "Playlists, Folders & Files",
-    "Network Connections & Security",
     "Performance Settings",
     "Casting & Snapshots",
-    "Add-ons & Scripts",
 ];
 
 pub enum Effect {
@@ -41,19 +37,19 @@ pub enum Effect {
     Language,
     /// An `extra` option changed (applied according to its `Apply`).
     Opt(&'static str),
-    /// A typed setting that is a libVLC instance option changed.
+    /// The player must be created again.
     Engine,
+    /// The current media must be opened again.
+    Reopen,
     /// Window level / decorations / wallpaper changed.
     Window,
 }
 
-/// Lists computed by the controller (devices, screens, add-ons…).
+/// Lists computed by the controller (devices, screens…).
 #[derive(Default)]
 pub struct Ctx {
     pub audio_devices: Vec<(String, String)>,
     pub screens: Vec<String>,
-    pub drives: Vec<String>,
-    pub addons: Vec<crate::addons::Addon>,
     pub remote_url: Option<String>,
 }
 
@@ -360,22 +356,6 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
                 "Shows the onboarding (media folder, theme and colour) the next time Ondrane starts.",
             ));
             r.push(header("Diagnostics"));
-            r.push(toggle_info(
-                "app.devmode",
-                "Developer mode",
-                g.developer_mode,
-                "Verbose engine messages on the console and the advanced options shown by default.",
-            ));
-            r.push(toggle("app.savelog", "Save a log", g.save_log));
-            if g.save_log {
-                r.push(path_row("log.file", "Log file", &opts::log_file(s)));
-                r.push(dropdown(
-                    "app.logdetail",
-                    "Log details",
-                    &["Errors only", "Errors and warnings", "Debug"],
-                    g.log_detail.min(2) as usize,
-                ));
-            }
             r.push(info_owned(tr_fmt(
                 "Settings file: {}",
                 &[&library::tilde(&OndraneSettings::config_path())],
@@ -529,11 +509,6 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
             ));
             r.push(button("privacy.clear", "Clear history now", "Clear"));
             r.push(header("Network"));
-            r.push(toggle(
-                "privacy.fetch",
-                "Fetch titles and cover art from the internet",
-                p.fetch_remote_metadata,
-            ));
             r.push(ot(s, "lastfm.enable", "Submit played tracks to last.fm"));
             if s.ob("lastfm.enable") {
                 r.push(otext(
@@ -661,23 +636,6 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
                 &["0.25", "0.5", "0.75", "1", "1.25", "1.5", "1.75", "2"],
                 format!("{:.2}x", p.default_speed),
             ));
-            r.push(ot(s, "play.cork", "Pause when another app uses audio"));
-            r.push(header("Tracks"));
-            r.push(odl(
-                s,
-                "play.quality",
-                "Preferred video quality",
-                &opts::QUALITIES,
-            ));
-            r.push(odl(
-                s,
-                "play.menu-lang",
-                "Preferred menu language",
-                &opts::LANGUAGES,
-            ));
-            let tracks = ["Automatic", "1", "2", "3", "4", "5", "6", "7", "8"];
-            r.push(od(s, "play.audio-track", "Default audio track", &tracks));
-            r.push(od(s, "play.sub-track", "Default subtitle track", &tracks));
             r.push(header("Order"));
             r.push(dropdown(
                 "play.repeat",
@@ -703,36 +661,10 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
                 p.auto_play_next,
             ));
             r.push(header("Seeking"));
-            r.push(ot(s, "play.precise", "Seek precisely"));
             r.push(toggle(
                 "play.thumbs",
                 "Show thumbnail while scrubbing",
                 p.seek_thumbnails,
-            ));
-            r.push(header("Files & Discs"));
-            let mut drives = vec!["-".to_string()];
-            drives.extend(ctx.drives.iter().cloned());
-            let cur = s.os("play.drive");
-            if !cur.is_empty() && !drives.contains(&cur) {
-                drives.push(cur.clone());
-            }
-            let idx = drives.iter().position(|d| *d == cur).unwrap_or(0);
-            r.push(dropdown_owned(
-                "play.drive",
-                "Default optical drive",
-                drives,
-                idx,
-            ));
-            r.push(od(
-                s,
-                "play.avi",
-                "Repair damaged AVI files",
-                &["Ask", "Always fix", "Never fix", "Fix when necessary"],
-            ));
-            r.push(ot(
-                s,
-                "play.mkv-preload",
-                "Load matching .mkv files from the same folder",
             ));
         }
         5 => {
@@ -757,19 +689,6 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
             ));
             r.push(header("Picture"));
             picture_rows(st, &mut r);
-            r.push(header("Deinterlacing"));
-            let di = match v.deinterlace {
-                DeinterlaceMode::Off => 0,
-                DeinterlaceMode::Automatic => 1,
-                DeinterlaceMode::On => 2,
-            };
-            r.push(dropdown(
-                "video.deinterlace",
-                "Deinterlacing",
-                &["Off", "Automatic", "On"],
-                di,
-            ));
-            r.push(odl(s, "video.deint-method", "Method", &opts::DEINT_METHODS));
             r.push(header("Framing"));
             r.push(dropdown_owned(
                 "video.aspect",
@@ -918,30 +837,8 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
                 eq_preset_index(st),
             ));
             r.push(button("audio.open-eq", "Equalizer bands", "Open Equalizer"));
-            r.push(ot(s, "audio.eq-2pass", "Two-pass"));
-            r.push(ot(s, "audio.spatial", "Spatial audio"));
-            if s.ob("audio.spatial") {
-                r.push(od(
-                    s,
-                    "audio.spatial-mode",
-                    "Spatial audio mode",
-                    &["Headphone virtualization", "Room spatializer"],
-                ));
-            }
             r.push(ot(s, "audio.widen", "Stereo widening"));
             r.push(ot(s, "audio.compressor", "Compressor"));
-            let pitch = s.of("audio.pitch") as f32;
-            r.push(slider(
-                "audio.pitch",
-                "Pitch shift",
-                pitch,
-                -12.0,
-                12.0,
-                &["-12", "0", "+12"],
-                format!("{pitch:+.1}"),
-            ));
-            r.push(ot(s, "audio.chorus", "Chorus/flanger"));
-            r.push(ot(s, "audio.karaoke", "Karaoke"));
             r.push(header("Tracks"));
             r.push(odl(
                 s,
@@ -959,29 +856,24 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
                 &["-5 s", "0 s", "+5 s"],
                 format!("{:.3} s", d),
             ));
-            r.push(header("Visualization"));
-            r.push(odl(s, "audio.visual", "Visualizer", &opts::VISUALS));
         }
         7 => {
             let sb = &s.media.subtitles;
             r.push(header("Tracks & Languages"));
             r.push(toggle("sub.enable", "Enable subtitles", sb.enabled));
             r.push(odl(s, "sub.lang", "Preferred language", &opts::LANGUAGES));
-            r.push(odl(s, "sub.encoding", "Text encoding", &opts::ENCODINGS));
             r.push(header("Loading Subtitles"));
             r.push(toggle(
                 "sub.auto",
                 "Load subtitle files automatically",
                 sb.auto_load,
             ));
-            r.push(odl(s, "sub.fuzzy", "File name matching", &opts::FUZZY));
             r.push(button(
                 "sub.dialog",
                 "Match subtitle files to a folder",
                 "Add Subtitles",
             ));
             r.push(header("Appearance"));
-            r.push(otext(s, "sub.font", "Font", "System, sans-serif"));
             r.push(segmented(
                 "sub.size-mode",
                 "Size values",
@@ -1026,36 +918,6 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
                 &["None", "Thin", "Normal", "Thick"],
             ));
             r.push(ocolor(s, "sub.outline-color", "Outline color"));
-            r.push(ot(s, "sub.shadow", "Shadow"));
-            if s.ob("sub.shadow") {
-                r.push(ocolor(s, "sub.shadow-color", "Shadow color"));
-                r.push(od(
-                    s,
-                    "sub.shadow-dist",
-                    "Shadow distance",
-                    &["Small", "Medium", "Large"],
-                ));
-            }
-            r.push(od(s, "sub.background", "Background", &["None", "Box"]));
-            if s.oi("sub.background") == 1 {
-                r.push(ocolor(s, "sub.bg-color", "Background color"));
-                let bo = s.of("sub.bg-opacity") as f32;
-                r.push(slider(
-                    "sub.bg-opacity",
-                    "Background opacity",
-                    bo,
-                    0.0,
-                    100.0,
-                    &["0%", "50%", "100%"],
-                    format!("{bo:.0}%"),
-                ));
-            }
-            r.push(od(
-                s,
-                "sub.position",
-                "Vertical position",
-                &["Bottom", "Raised", "High"],
-            ));
             r.push(header("Timing"));
             let d = sb.delay_ms as f32 / 1000.0;
             r.push(slider(
@@ -1128,13 +990,7 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
                 "Music folder: {}",
                 &[&library::tilde(&library::music_dir())],
             )));
-            r.push(header("Metadata & Artwork"));
-            r.push(dropdown(
-                "privacy.fetch-index",
-                "Fetch titles and artwork",
-                &["From the file only", "From the file and the internet"],
-                s.app.privacy.fetch_remote_metadata as usize,
-            ));
+            r.push(header("Artwork"));
             r.push(toggle_info(
                 "lib.use-ml",
                 "Use the media library",
@@ -1148,60 +1004,6 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
             ));
         }
         9 => {
-            let net = &s.system.network;
-            r.push(header("Buffering"));
-            r.push(dropdown(
-                "net.preset",
-                "Buffering",
-                &["Low latency", "Normal", "High"],
-                s.oi("net.preset").clamp(0, 2) as usize,
-            ));
-            r.push(secs_slider(s, "net.file-caching", "Local files", 0.1, 10.0));
-            r.push(secs_slider(s, "net.disc-caching", "Discs", 0.1, 10.0));
-            let secs = net.network_caching_ms as f32 / 1000.0;
-            r.push(slider(
-                "net.caching",
-                "Network streams",
-                secs,
-                0.1,
-                10.0,
-                &["0.1 s", "5 s", "10 s"],
-                format!("{:.1} s", secs),
-            ));
-            r.push(secs_slider(
-                s,
-                "net.live-caching",
-                "Live capture",
-                0.1,
-                10.0,
-            ));
-            r.push(header("Proxy"));
-            r.push(text(
-                "net.proxy",
-                "HTTP proxy",
-                net.proxy_url.as_deref().unwrap_or(""),
-                "System proxy",
-            ));
-            r.push(opass(s, "net.proxy-pwd", "HTTP proxy password"));
-            r.push(header("Security"));
-            r.push(toggle_info(
-                "net.verify",
-                "Verify certificates against the system trust store",
-                s.ob("net.verify"),
-                "Off: invalid certificates are accepted for 24 hours without asking.",
-            ));
-            r.push(od(
-                s,
-                "net.cipher",
-                "Cipher preference",
-                &["Performance", "Balanced", "Secure"],
-            ));
-            if advanced {
-                r.push(text("net.ua", "User agent", &net.user_agent, "Ondrane"));
-            }
-        }
-        10 => {
-            let p = &s.system.performance;
             r.push(header("Decoding"));
             r.push(dropdown(
                 "perf.hw",
@@ -1216,86 +1018,11 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
             if cfg!(target_os = "linux") {
                 r.push(info("Hardware decoding uses the graphics card on Windows. On Linux, video is decoded by the processor."));
             }
-            r.push(od(
-                s,
-                "perf.postproc",
-                "Video post-processing",
-                &["Off", "Low", "Medium", "High"],
-            ));
-            let lf = match p.skip_loop_filter {
-                SkipLoopFilter::None => 0,
-                SkipLoopFilter::NonRef => 1,
-                SkipLoopFilter::Bidir => 2,
-                SkipLoopFilter::NonKey => 3,
-                SkipLoopFilter::All => 4,
-            };
-            r.push(dropdown(
-                "perf.loop",
-                "Skip the H.264 loop filter",
-                &[
-                    "Never",
-                    "Non-reference",
-                    "Bidirectional",
-                    "Non-key",
-                    "Always",
-                ],
-                lf,
-            ));
-            r.push(text(
-                "perf.threads",
-                "Decoding threads (0 = automatic)",
-                &p.decoding_threads.to_string(),
-                "0",
-            ));
-            r.push(header("Smooth Playback"));
-            r.push(toggle(
-                "perf.drop",
-                "Drop frames when the system can't keep up",
-                p.drop_late_frames,
-            ));
-            r.push(ot(s, "perf.rt", "Give Ondrane real-time priority"));
-            if s.ob("perf.rt") {
-                let pr = s.oi("perf.priority") as f32;
-                r.push(slider(
-                    "perf.priority",
-                    "Process priority",
-                    pr,
-                    -10.0,
-                    10.0,
-                    &["-10", "0", "+10"],
-                    format!("{pr:+.0}"),
-                ));
-            }
-            r.push(button("perf.rescan", "Rescan plugins", "Rescan"));
-            if advanced || s.app.global.developer_mode {
-                r.push(header("Developer"));
-                r.push(odl(s, "perf.encoder", "Encoder", &opts::ENCODERS));
-                r.push(odl(s, "perf.decoder", "Decoder", &opts::DECODERS));
-                r.push(od(
-                    s,
-                    "perf.clock-sync",
-                    "Clock synchronisation",
-                    &["Default", "Disabled", "Enabled"],
-                ));
-                r.push(otext(s, "perf.clock-jitter", "Clock jitter (ms)", "5000"));
-                r.push(otext(
-                    s,
-                    "perf.cr-average",
-                    "Clock reference averaging",
-                    "40",
-                ));
-            }
         }
-        11 => {
+        _ => {
             let rec = &s.system.recording;
             r.push(header("Casting"));
             r.push(ot(s, "cast.discover", "Discover cast devices"));
-            r.push(od(
-                s,
-                "cast.quality",
-                "Cast quality",
-                &["Automatic", "Low", "Medium", "High"],
-            ));
             r.push(otext(
                 s,
                 "cast.ip",
@@ -1304,42 +1031,6 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
             ));
             r.push(header("Snapshots"));
             r.push(path_row("snap.dir", "Save snapshots to", &rec.snapshot_dir));
-        }
-        _ => {
-            r.push(header("Add-ons"));
-            r.push(toggle_info(
-                "ext.load",
-                "Load add-ons on startup",
-                s.system.extensions.lua_enabled,
-                "Lua scripts installed for your user (built-in VLC scripts always load).",
-            ));
-            r.push(button("ext.install", "Install a Lua add-on", "Install"));
-            r.push(button("ext.folder", "Add-ons folder", "Open"));
-            let mut last = String::new();
-            for a in &ctx.addons {
-                if a.category != last {
-                    last = a.category.clone();
-                    r.push(header(crate::addons::category_label(&a.category)));
-                }
-                let key = format!("addon:{}", a.path.display());
-                if a.user {
-                    r.push(SettingRow {
-                        info: ss(tr("Installed by you")),
-                        ..toggle(&key, &a.name, a.enabled)
-                    });
-                } else {
-                    r.push(SettingRow {
-                        kind: 10,
-                        label: ss(format!("{} · {}", a.name, tr("built into VLC"))),
-                        ..Default::default()
-                    });
-                }
-            }
-            r.push(header("Engine"));
-            r.push(info_owned(format!(
-                "Ondrane engine {} (pure Rust)",
-                env!("CARGO_PKG_VERSION")
-            )));
         }
     }
     r
@@ -1369,7 +1060,7 @@ pub fn search(query: &str, st: &State, ctx: &Ctx) -> Vec<SettingRow> {
 pub fn quick(
     tab: i32,
     st: &State,
-    player: Option<&VlcPlayer>,
+    player: Option<&MediaPlayer>,
     presets: &[String],
 ) -> Vec<SettingRow> {
     let s = &st.settings;
@@ -1435,59 +1126,6 @@ pub fn quick(
             ));
             r.push(header("Colors"));
             picture_rows(st, &mut r);
-            // Figma "Video - Colors"
-            r.push(header("Color Filters"));
-            r.push(ot(s, "vf.extract", "Color Extraction"));
-            if s.ob("vf.extract") {
-                r.push(ocolor(s, "vf.extract-color", "Extracted color"));
-            }
-            r.push(ot(s, "vf.threshold", "Color Threshold"));
-            if s.ob("vf.threshold") {
-                r.push(ocolor(s, "vf.threshold-color", "Kept color"));
-                let sat = s.of("vf.threshold-sat") as f32;
-                r.push(slider(
-                    "vf.threshold-sat",
-                    "Saturation",
-                    sat,
-                    0.0,
-                    255.0,
-                    &[],
-                    format!("{sat:.0}"),
-                ));
-                let sim = s.of("vf.threshold-sim") as f32;
-                r.push(slider(
-                    "vf.threshold-sim",
-                    "Similarity",
-                    sim,
-                    0.0,
-                    255.0,
-                    &[],
-                    format!("{sim:.0}"),
-                ));
-            }
-            r.push(ot(s, "vf.invert", "Negate Colors"));
-            r.push(ot(s, "vf.posterize", "Posterize"));
-            r.push(ot(s, "vf.gradient", "Gradient"));
-            if s.ob("vf.gradient") {
-                r.push(od(
-                    s,
-                    "vf.gradient-mode",
-                    "Mode",
-                    &["Gradient", "Edge", "Hough"],
-                ));
-                r.push(ot(s, "vf.gradient-color", "Color"));
-                r.push(ot(s, "vf.cartoon", "Cartoon"));
-            }
-            let sepia = s.of("vf.sepia") as f32;
-            r.push(slider(
-                "vf.sepia",
-                "Sepia Intensity",
-                sepia,
-                0.0,
-                255.0,
-                &[],
-                format!("{sepia:.0}"),
-            ));
             // Figma "Video - Crop"
             r.push(header("Crop (pixels)"));
             for (k, l) in [
@@ -1535,7 +1173,7 @@ pub fn quick(
             if s.media.audio.equalizer_enabled {
                 r.push(equalizer());
             }
-            // Figma "Audio - Compressor / Spatializer Settings / Stereo Widener"
+            // Figma "Audio - Compressor / Stereo Widener"
             r.push(header("Effects"));
             r.push(ot(s, "audio.compressor", "Compressor"));
             if s.ob("audio.compressor") {
@@ -1552,27 +1190,6 @@ pub fn quick(
                     r.push(slider(k, l, v, min, max, &[], format!("{v:.1}{unit}")));
                 }
             }
-            r.push(ot(s, "audio.spatial", "Spatializer"));
-            if s.ob("audio.spatial") {
-                r.push(od(
-                    s,
-                    "audio.spatial-mode",
-                    "Mode",
-                    &["Headphone virtualization", "Room spatializer"],
-                ));
-                if s.oi("audio.spatial-mode") == 1 {
-                    for (k, l) in [
-                        ("sp.size", "Size"),
-                        ("sp.width", "Width"),
-                        ("sp.wet", "Wet"),
-                        ("sp.dry", "Dry"),
-                        ("sp.damp", "Damp"),
-                    ] {
-                        let v = s.of(k) as f32;
-                        r.push(slider(k, l, v, 0.0, 10.0, &[], format!("{v:.1}")));
-                    }
-                }
-            }
             r.push(ot(s, "audio.widen", "Stereo Widener"));
             if s.ob("audio.widen") {
                 for (k, l, min, max, unit) in [
@@ -1585,9 +1202,6 @@ pub fn quick(
                     r.push(slider(k, l, v, min, max, &[], format!("{v:.2}{unit}")));
                 }
             }
-            // Figma "Audio Visualizer"
-            r.push(header("Visualization"));
-            r.push(odl(s, "audio.visual", "Visualizer", &opts::VISUALS));
         }
         _ => {
             r.push(header("Defaults"));
@@ -1636,23 +1250,11 @@ fn set_opt(st: &mut State, key: &str, v: serde_json::Value) -> Effect {
 }
 
 pub fn set_bool(st: &mut State, key: &str, v: bool) -> Effect {
-    if let Some(path) = key.strip_prefix("addon:") {
-        return Effect::Command(format!("addon-toggle:{v}:{path}"));
-    }
     let s = &mut st.settings;
     match key {
         "app.welcome" => s.app.global.onboarding_completed = !v,
         "app.dialogs" => s.app.global.show_error_dialogs = v,
         "app.updates" => s.app.global.check_updates = v,
-        "app.devmode" => {
-            s.app.global.developer_mode = v;
-            st.settings_advanced = v || st.settings_advanced;
-            return Effect::Engine;
-        }
-        "app.savelog" => {
-            s.app.global.save_log = v;
-            return Effect::Engine;
-        }
         "ui.title" => s.app.interface.show_filename_in_title = v,
         "ui.compact" => s.app.interface.start_compact = v,
         "ui.embedded" => {
@@ -1666,10 +1268,6 @@ pub fn set_bool(st: &mut State, key: &str, v: bool) -> Effect {
         "privacy.history" => s.app.privacy.remember_history = v,
         "privacy.position" => s.app.privacy.remember_position = v,
         "privacy.clear-exit" => s.app.privacy.clear_history_on_exit = v,
-        "privacy.fetch" => {
-            s.app.privacy.fetch_remote_metadata = v;
-            return Effect::Engine;
-        }
         "mouse.reverse" => s.app.controls.reverse_scroll = v,
         "play.autostart" => s.media.playback.start_on_open = v,
         "play.shuffle" => {
@@ -1698,11 +1296,6 @@ pub fn set_bool(st: &mut State, key: &str, v: bool) -> Effect {
         "lib.hidden" => {
             s.media.library.show_hidden = v;
             return Effect::Browse;
-        }
-        "perf.drop" => s.system.performance.drop_late_frames = v,
-        "ext.load" => {
-            s.system.extensions.lua_enabled = v;
-            return Effect::Engine;
         }
         _ => return set_opt(st, key, v.into()),
     }
@@ -1736,10 +1329,6 @@ pub fn set_int(st: &mut State, key: &str, v: i32) -> Effect {
         "app.accent" => {
             s.app.global.accent_color = ACCENTS[i.min(ACCENTS.len() - 1)].to_string();
             return Effect::Theme;
-        }
-        "app.logdetail" => {
-            s.app.global.log_detail = i.min(2) as u8;
-            return Effect::Engine;
         }
         "ui.autohide" => s.app.interface.auto_hide_controls = i.min(2) as u8,
         "ui.view" => {
@@ -1778,15 +1367,6 @@ pub fn set_int(st: &mut State, key: &str, v: i32) -> Effect {
             ][i.min(2)];
             return Effect::Queue;
         }
-        "play.drive" => return Effect::Command(format!("drive-index:{i}")),
-        "video.deinterlace" => {
-            s.media.video.deinterlace = [
-                DeinterlaceMode::Off,
-                DeinterlaceMode::Automatic,
-                DeinterlaceMode::On,
-            ][i.min(2)];
-            return Effect::Opt("video.deint-method");
-        }
         "video.aspect" => {
             st.aspect_idx = i.min(ASPECTS.len() - 1);
             return Effect::Picture;
@@ -1808,31 +1388,9 @@ pub fn set_int(st: &mut State, key: &str, v: i32) -> Effect {
             return Effect::Volume;
         }
         "audio.eq-preset" => return Effect::Command(format!("eq-preset:{i}")),
-        "privacy.fetch-index" => {
-            s.app.privacy.fetch_remote_metadata = i == 1;
-            return Effect::Engine;
-        }
-        "net.preset" => {
-            let (_, f, d, n, l) = opts::BUFFER_PRESETS[i.min(2)];
-            s.set_extra("net.preset", i as i64);
-            s.set_extra("net.file-caching", f);
-            s.set_extra("net.disc-caching", d);
-            s.set_extra("net.live-caching", l);
-            s.system.network.network_caching_ms = (n * 1000.0) as u32;
-            return Effect::Opt("net.file-caching");
-        }
         "perf.hw" => {
             s.media.video.hardware_decoding = i == 0;
-            return Effect::Engine;
-        }
-        "perf.loop" => {
-            s.system.performance.skip_loop_filter = [
-                SkipLoopFilter::None,
-                SkipLoopFilter::NonRef,
-                SkipLoopFilter::Bidir,
-                SkipLoopFilter::NonKey,
-                SkipLoopFilter::All,
-            ][i.min(4)]
+            return Effect::Reopen;
         }
         "q.audio-track" => return Effect::Command(format!("audio-track-idx:{i}")),
         "q.sub-track" => return Effect::Command(format!("subtitle-track-idx:{i}")),
@@ -1878,10 +1436,6 @@ pub fn set_float(st: &mut State, key: &str, v: f32) -> Effect {
             s.media.subtitles.delay_ms = (v * 1000.0 / 50.0).round() as i32 * 50;
             return Effect::Delays;
         }
-        "net.caching" => {
-            s.system.network.network_caching_ms = (v * 1000.0 / 100.0).round() as u32 * 100;
-            return Effect::Opt("net.file-caching");
-        }
         _ => {
             return match opts::find(key).map(|o| o.def) {
                 Some(Def::I(_)) => set_opt(st, key, (v.round() as i64).into()),
@@ -1905,9 +1459,6 @@ fn parse_secs(v: &str) -> Option<u32> {
 }
 
 pub fn set_text(st: &mut State, key: &str, v: &str) -> Effect {
-    if let Some(path) = key.strip_prefix("addon-remove:") {
-        return Effect::Command(format!("addon-remove:x:{path}"));
-    }
     let s = &mut st.settings;
     match key {
         "app.reset" => {
@@ -1941,11 +1492,6 @@ pub fn set_text(st: &mut State, key: &str, v: &str) -> Effect {
                 s.system.recording.snapshot_dir = library::expand_tilde(v.trim());
             }
         }
-        "rec.dir" => {
-            if !v.trim().is_empty() {
-                s.system.recording.recording_dir = library::expand_tilde(v.trim());
-            }
-        }
         "audio.step" => {
             s.media.audio.volume_step = v.trim().parse::<u32>().unwrap_or(5).clamp(1, 25)
         }
@@ -1958,23 +1504,7 @@ pub fn set_text(st: &mut State, key: &str, v: &str) -> Effect {
             st.posters.clear();
             return Effect::Browse;
         }
-        "net.proxy" => {
-            s.system.network.proxy_url = Some(v.trim().to_string()).filter(|p| !p.is_empty());
-            return Effect::Opt("net.proxy-pwd");
-        }
-        "net.ua" => {
-            if !v.trim().is_empty() {
-                s.system.network.user_agent = v.trim().to_string();
-            }
-        }
-        "perf.threads" => {
-            s.system.performance.decoding_threads = v.trim().parse::<u32>().unwrap_or(0).min(64);
-            return Effect::Opt("perf.decoder");
-        }
-        "perf.rescan" => return Effect::Command("rescan-plugins".into()),
         "ui.skin-export" => return Effect::Command("skin-export".into()),
-        "ext.install" => return Effect::Command("addon-install".into()),
-        "ext.folder" => return Effect::Command("addon-folder".into()),
         "q.load-sub" => return Effect::Command("load-subtitle".into()),
         _ => {
             return match opts::find(key).map(|o| o.def) {

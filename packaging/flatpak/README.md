@@ -12,12 +12,12 @@ flatpak install --user flathub org.flatpak.Builder \
 ./packaging/flatpak/build.sh
 ```
 
-The build downloads checksummed sources first, then compiles offline. Ondrane needs no native media library: demuxing, decoding and audio output are pure-Rust crates. Rust crate sources come from the committed lockfile; regenerate `cargo-sources.json` with `cargo xtask flatpak-sources` whenever the lockfile changes. The supported Freedesktop 25.08 runtime supplies GStreamer and PipeWire support. Parallelism defaults to eight jobs; override `CARGO_BUILD_JOBS` if needed.
+The build downloads checksummed sources first, then compiles offline. Ondrane needs no native media library: demuxing, decoding and audio output are pure-Rust crates. Rust crate sources come from the committed lockfile; regenerate `cargo-sources.json` with `cargo xtask flatpak-sources` whenever the lockfile changes. Parallelism defaults to eight jobs; override `CARGO_BUILD_JOBS` if needed.
 
 The output is `target/ondrane-<version>-<arch>.flatpak`. Install and run it with:
 
 ```sh
-flatpak install --user ./target/ondrane-0.2.0-x86_64.flatpak
+flatpak install --user ./target/ondrane-26.12.5-x86_64.flatpak
 flatpak run io.github.lib_locale.ondrane
 ```
 
@@ -26,8 +26,8 @@ The playback engine is built into the application: **no VLC installation is need
 ## Sandbox
 
 - Wayland, with X11 fallback, and DRI for rendering.
-- Audio playback/recording through PulseAudio/PipeWire compatibility; network access for streams.
-- FileChooser and ScreenCast use desktop portals. No blanket home-directory, host-filesystem or session-bus access.
+- Audio playback through PulseAudio/PipeWire compatibility; network access for streams.
+- FileChooser uses the desktop portal. No blanket home-directory, host-filesystem or session-bus access.
 - Status notifier access is limited to `org.kde.StatusNotifierWatcher`.
 - Direct webcam/optical-disc access is not granted. Those native-device features are outside this package's default permissions. Chromecast and live555 integrations are not included in this preview build.
 - Settings/history are separate from a native install, under `~/.var/app/io.github.lib_locale.ondrane`. No host-library lookup is required. Single-instance forwarding stays separate from a native installation.

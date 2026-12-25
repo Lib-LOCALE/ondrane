@@ -257,6 +257,7 @@ impl Ctx {
             return;
         }
         self.select_tracks(&media, &opts);
+        self.shared.update_effects(|e| e.1 = media.replay_gain);
         self.shared
             .length_ms
             .store(media.length_ms, Ordering::SeqCst);

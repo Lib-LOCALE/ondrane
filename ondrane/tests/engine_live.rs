@@ -7,11 +7,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ondrane::{PlaybackState, VlcEngine};
+use ondrane::{MediaEngine, PlaybackState};
 
 fn fixture(name: &str) -> Vec<u8> {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/hls")
+        .join("tests/fixtures")
         .join(name);
     std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
@@ -27,7 +27,7 @@ fn wait(mut f: impl FnMut() -> bool, ms: u64) -> bool {
     f()
 }
 
-/// `/vod/…`: the fixture files. `/live/index.m3u8`: three one-second
+/// `/vod/…`: the fixture files, with ranges. `/live/index.m3u8`: three one-second
 /// segments, the window moving on every second, timestamps restarting every
 /// three segments.
 fn serve() -> String {
@@ -43,10 +43,15 @@ fn serve() -> String {
                 if reader.read_line(&mut first).unwrap_or(0) == 0 {
                     return;
                 }
+                let mut range = None;
                 loop {
                     let mut line = String::new();
                     if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
                         break;
+                    }
+                    if let Some((_, r)) = line.to_ascii_lowercase().split_once("range: bytes=") {
+                        let (a, b) = r.trim().split_once('-').unwrap();
+                        range = Some(a.parse().unwrap()..=b.parse::<usize>().unwrap());
                     }
                 }
                 let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
@@ -68,14 +73,18 @@ fn serve() -> String {
                     .and_then(|s| s.strip_suffix(".ts"))
                     .and_then(|s| s.parse::<u64>().ok())
                 {
-                    fixture(&format!("seg{}.ts", n % 3))
+                    fixture(&format!("hls/seg{}.ts", n % 3))
                 } else {
                     let _ = conn.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
                     return;
                 };
+                let (status, body) = match range {
+                    Some(r) => ("206 Partial Content", body[r].to_vec()),
+                    None => ("200 OK", body),
+                };
                 let _ = write!(
                     conn,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     body.len()
                 );
                 let _ = conn.write_all(&body);
@@ -85,8 +94,8 @@ fn serve() -> String {
     format!("http://127.0.0.1:{port}")
 }
 
-fn player(url: &str) -> (ondrane::VlcPlayer, Arc<AtomicU64>) {
-    let engine = VlcEngine::load().unwrap();
+fn player(url: &str) -> (ondrane::MediaPlayer, Arc<AtomicU64>) {
+    let engine = MediaEngine::load().unwrap();
     let p = engine.create_player().unwrap();
     let frames = Arc::new(AtomicU64::new(0));
     let f2 = frames.clone();
@@ -111,7 +120,18 @@ fn player(url: &str) -> (ondrane::VlcPlayer, Arc<AtomicU64>) {
 
 #[test]
 fn plays_and_seeks_an_hls_playlist() {
-    let (p, frames) = player(&format!("{}/vod/index.m3u8", serve()));
+    plays_and_seeks("hls/index.m3u8");
+}
+
+/// Fragmented MP4 pictures, and the sound in another playlist made of byte
+/// ranges of one file.
+#[test]
+fn plays_and_seeks_fragmented_mp4() {
+    plays_and_seeks("hls-fmp4/master.m3u8");
+}
+
+fn plays_and_seeks(playlist: &str) {
+    let (p, frames) = player(&format!("{}/vod/{playlist}", serve()));
     assert!(
         (2900..=3100).contains(&p.length_ms()),
         "length {}",

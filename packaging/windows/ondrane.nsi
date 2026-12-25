@@ -7,7 +7,7 @@ Unicode true
 
 !define APP "Ondrane"
 !ifndef VERSION
-  !define VERSION "26.12.4"
+  !define VERSION "26.12.5"
 !endif
 !ifndef SRC
   !define SRC "Ondrane"
@@ -157,6 +157,7 @@ Section "Uninstall"
 
   Delete "$INSTDIR\ondrane.exe"
   Delete "$INSTDIR\ondrane.ico"
+  ; left by versions before 26.12
   Delete "$INSTDIR\libvlc.dll"
   Delete "$INSTDIR\libvlccore.dll"
   Delete "$INSTDIR\license-summary.txt"

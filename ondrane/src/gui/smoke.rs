@@ -2,7 +2,7 @@
 use super::*;
 
 fn capture(c: &Controller, name: &str) {
-    let dir = std::env::var("VLC_SMOKE_OUTPUT").expect("set VLC_SMOKE_OUTPUT");
+    let dir = std::env::var("ONDRANE_SMOKE_OUTPUT").expect("set ONDRANE_SMOKE_OUTPUT");
     std::fs::create_dir_all(&dir).unwrap();
     let pixels = c.ui().window().take_snapshot().expect("window snapshot");
     image::save_buffer(
@@ -16,19 +16,22 @@ fn capture(c: &Controller, name: &str) {
 }
 
 #[test]
-#[ignore = "requires live desktop, VLC_SMOKE_MEDIA, VLC_SMOKE_NEXT and isolated XDG directories"]
+#[ignore = "requires live desktop, ONDRANE_SMOKE_MEDIA, ONDRANE_SMOKE_NEXT and isolated XDG directories"]
 fn desktop_playback() {
-    let first = std::env::var("VLC_SMOKE_MEDIA").expect("set VLC_SMOKE_MEDIA");
-    let second = std::env::var("VLC_SMOKE_NEXT").expect("set VLC_SMOKE_NEXT");
+    let first = std::env::var("ONDRANE_SMOKE_MEDIA").expect("set ONDRANE_SMOKE_MEDIA");
+    let second = std::env::var("ONDRANE_SMOKE_NEXT").expect("set ONDRANE_SMOKE_NEXT");
     let mut settings = OndraneSettings::default();
     settings.app.global.check_updates = false;
     settings.media.video.hardware_decoding = false;
     settings.media.playback.seek_thumbnails = true;
     settings.app.global.color_scheme = crate::themes::ColorScheme::Catppuccin;
-    settings.set_extra("ui.xwayland", std::env::var_os("VLC_SMOKE_X11").is_some());
+    settings.set_extra(
+        "ui.xwayland",
+        std::env::var_os("ONDRANE_SMOKE_X11").is_some(),
+    );
     settings.set_extra("lib.single", false);
     let (tx, rx) = std::sync::mpsc::channel();
-    let engine = VlcEngine::load().unwrap();
+    let engine = MediaEngine::load().unwrap();
     tx.send(Some(engine)).unwrap();
     let app = GuiApp::new(
         rx,
@@ -40,7 +43,7 @@ fn desktop_playback() {
     )
     .unwrap();
     let gpu_verified = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    if std::env::var_os("VLC_SMOKE_GPU").is_some() {
+    if std::env::var_os("ONDRANE_SMOKE_GPU").is_some() {
         let verified = gpu_verified.clone();
         app.window
             .window()
@@ -73,7 +76,7 @@ fn desktop_playback() {
     let mut step = 0;
     let mut next_started = Instant::now();
     let started = Instant::now();
-    let expected_second = std::env::var("VLC_SMOKE_NEXT").unwrap();
+    let expected_second = std::env::var("ONDRANE_SMOKE_NEXT").unwrap();
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(800),
@@ -85,7 +88,7 @@ fn desktop_playback() {
                     if !a.get_has_frame() && started.elapsed() < Duration::from_secs(15) {
                         return;
                     }
-                    if std::env::var_os("VLC_SMOKE_GPU").is_some() {
+                    if std::env::var_os("ONDRANE_SMOKE_GPU").is_some() {
                         assert!(gpu_verified.load(std::sync::atomic::Ordering::SeqCst));
                     }
                     assert!(a.get_engine_ok());
@@ -134,7 +137,7 @@ fn desktop_playback() {
                 }
                 5 => {
                     assert!(a.get_settings_open());
-                    for page in 0..13 {
+                    for page in 0..pages::PAGE_TITLES.len() {
                         c.command(&format!("settings-page:{page}"));
                     }
                     c.command("settings-page:1");
@@ -191,7 +194,7 @@ fn desktop_playback() {
 }
 
 #[test]
-#[ignore = "requires live desktop, VLC_SMOKE_OUTPUT and isolated XDG directories"]
+#[ignore = "requires live desktop, ONDRANE_SMOKE_OUTPUT and isolated XDG directories"]
 fn desktop_themes() {
     use crate::themes::{CatppuccinFlavor, ColorScheme};
     let mut settings = OndraneSettings::default();
@@ -201,7 +204,7 @@ fn desktop_themes() {
     let (_tx, rx) = std::sync::mpsc::channel();
     let app = GuiApp::new(rx, settings, ToolbarConfig::default(), vec![], None, false).unwrap();
     app.window.global::<AppState>().set_dialog(0);
-    if std::env::var_os("VLC_SMOKE_NARROW").is_some() {
+    if std::env::var_os("ONDRANE_SMOKE_NARROW").is_some() {
         app.window
             .window()
             .set_size(slint::LogicalSize::new(900.0, 760.0));
@@ -261,80 +264,6 @@ fn desktop_themes() {
             }
             assert!(a.get_settings_open());
             step += 1;
-        },
-    );
-    app.run().unwrap();
-}
-
-#[test]
-#[ignore = "requires real ScreenCast desktop selection and libVLC"]
-fn desktop_capture_ui() {
-    let mut settings = OndraneSettings::default();
-    settings.app.global.check_updates = false;
-    settings.app.global.language = "fr".into();
-    settings.media.playback.seek_thumbnails = false;
-    settings.set_extra("lib.single", false);
-    let engine = VlcEngine::load().unwrap();
-    let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(Some(engine)).unwrap();
-    let app = GuiApp::new(rx, settings, ToolbarConfig::default(), vec![], None, false).unwrap();
-    app.window.global::<AppState>().set_dialog(0);
-    let c = app.controller.clone();
-    let timer = slint::Timer::default();
-    let mut step = 0;
-    let start = Instant::now();
-    timer.start(
-        slint::TimerMode::Repeated,
-        Duration::from_millis(500),
-        move || {
-            let w = c.ui();
-            let a = w.global::<AppState>();
-            assert!(
-                start.elapsed() < Duration::from_secs(150),
-                "desktop selection/capture timeout"
-            );
-            match step {
-                0 => {
-                    if c.player().is_none() {
-                        return;
-                    }
-                    let f = w.global::<Forms>();
-                    f.set_capture_mode(1);
-                    f.set_capture_audio(false);
-                    f.set_capture_fps(15.0);
-                    c.play_capture();
-                    step = 1;
-                }
-                1..=3 => {
-                    if !a.get_has_frame() {
-                        return;
-                    }
-                    assert_eq!(c.player().unwrap().state(), PlaybackState::Playing);
-                    assert!(c.x.borrow().screen_capture.is_some());
-                    let (width, height) = c.player().unwrap().video_dimensions();
-                    assert!(width >= 320 && height >= 200);
-                    eprintln!("ScreenCast UI phase {step}: {width}x{height}, playing");
-                    match step {
-                        1 => {
-                            capture(&c, "06-wayland-screen");
-                            c.reload_media();
-                        }
-                        2 => c.restart_engine(),
-                        3 => c.stop(),
-                        _ => unreachable!(),
-                    }
-                    step += 1;
-                }
-                4 => {
-                    assert!(c.x.borrow().screen_capture.is_none());
-                    assert_eq!(c.player().unwrap().state(), PlaybackState::Stopped);
-                    assert!(!a.get_has_frame());
-                    eprintln!("ScreenCast UI: stop and source cleanup OK");
-                    slint::quit_event_loop().unwrap();
-                    step += 1;
-                }
-                _ => {}
-            }
         },
     );
     app.run().unwrap();
@@ -409,14 +338,14 @@ fn desktop_empty_player_clicks() {
 }
 
 #[test]
-#[ignore = "requires a live desktop, VLC_SMOKE_OUTPUT and isolated XDG directories"]
+#[ignore = "requires a live desktop, ONDRANE_SMOKE_OUTPUT and isolated XDG directories"]
 fn desktop_branding() {
     let mut settings = OndraneSettings::default();
     settings.app.global.language = "en".into();
     settings.app.global.check_updates = false;
     settings.set_extra("lib.single", false);
     let (tx, rx) = std::sync::mpsc::channel();
-    let engine = VlcEngine::load().unwrap();
+    let engine = MediaEngine::load().unwrap();
     tx.send(Some(engine)).unwrap();
     let app = GuiApp::new(rx, settings, ToolbarConfig::default(), vec![], None, false).unwrap();
     let c = app.controller.clone();
@@ -452,16 +381,19 @@ fn desktop_branding() {
 }
 
 #[test]
-#[ignore = "requires a live desktop, VLC_SMOKE_SUBS (MKV with a text subtitle track at 0.5-2 s) and VLC_SMOKE_OUTPUT"]
+#[ignore = "requires a live desktop, ONDRANE_SMOKE_SUBS (MKV with a text subtitle track at 0.5-2 s) and ONDRANE_SMOKE_OUTPUT"]
 fn desktop_subtitles() {
-    let media = std::env::var("VLC_SMOKE_SUBS").expect("set VLC_SMOKE_SUBS");
+    let media = std::env::var("ONDRANE_SMOKE_SUBS").expect("set ONDRANE_SMOKE_SUBS");
     let mut settings = OndraneSettings::default();
     settings.app.global.check_updates = false;
     settings.set_extra("lib.single", false);
     settings.set_extra("sub.lang", 2);
-    settings.set_extra("ui.xwayland", std::env::var_os("VLC_SMOKE_X11").is_some());
+    settings.set_extra(
+        "ui.xwayland",
+        std::env::var_os("ONDRANE_SMOKE_X11").is_some(),
+    );
     let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(Some(VlcEngine::load().unwrap())).unwrap();
+    tx.send(Some(MediaEngine::load().unwrap())).unwrap();
     let app = GuiApp::new(
         rx,
         settings,
@@ -496,16 +428,19 @@ fn desktop_subtitles() {
 }
 
 #[test]
-#[ignore = "requires a live desktop, Internet access, VLC_SMOKE_STREAM (a stream address) and VLC_SMOKE_OUTPUT"]
+#[ignore = "requires a live desktop, Internet access, ONDRANE_SMOKE_STREAM (a stream address) and ONDRANE_SMOKE_OUTPUT"]
 fn desktop_stream() {
-    let url = std::env::var("VLC_SMOKE_STREAM").expect("set VLC_SMOKE_STREAM");
-    let shot = std::env::var("VLC_SMOKE_SHOT").unwrap_or_else(|_| "07-stream".into());
+    let url = std::env::var("ONDRANE_SMOKE_STREAM").expect("set ONDRANE_SMOKE_STREAM");
+    let shot = std::env::var("ONDRANE_SMOKE_SHOT").unwrap_or_else(|_| "07-stream".into());
     let mut settings = OndraneSettings::default();
     settings.app.global.check_updates = false;
     settings.set_extra("lib.single", false);
-    settings.set_extra("ui.xwayland", std::env::var_os("VLC_SMOKE_X11").is_some());
+    settings.set_extra(
+        "ui.xwayland",
+        std::env::var_os("ONDRANE_SMOKE_X11").is_some(),
+    );
     let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(Some(VlcEngine::load().unwrap())).unwrap();
+    tx.send(Some(MediaEngine::load().unwrap())).unwrap();
     let app = GuiApp::new(
         rx,
         settings,
@@ -547,6 +482,39 @@ fn desktop_stream() {
             assert!(advanced > 5000, "time advanced {advanced} ms");
             capture(&c, &shot);
             slint::quit_event_loop().unwrap();
+        },
+    );
+    app.run().unwrap();
+}
+
+#[test]
+#[ignore = "requires a live desktop, ONDRANE_SMOKE_OUTPUT and isolated XDG directories"]
+fn desktop_settings_pages() {
+    const PAGES: i32 = 11;
+    let mut settings = OndraneSettings::default();
+    settings.app.global.language = "fr".into();
+    settings.app.global.check_updates = false;
+    settings.set_extra("lib.single", false);
+    let (_tx, rx) = std::sync::mpsc::channel();
+    let app = GuiApp::new(rx, settings, ToolbarConfig::default(), vec![], None, false).unwrap();
+    app.window.global::<AppState>().set_dialog(0);
+    let c = app.controller.clone();
+    c.command("settings");
+    c.command("settings-page:0");
+    let timer = slint::Timer::default();
+    let mut page = 0;
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(400),
+        move || {
+            assert!(c.ui().global::<AppState>().get_settings_open());
+            capture(&c, &format!("settings-{page:02}"));
+            page += 1;
+            if page == PAGES {
+                slint::quit_event_loop().unwrap();
+            } else {
+                c.command(&format!("settings-page:{page}"));
+            }
         },
     );
     app.run().unwrap();

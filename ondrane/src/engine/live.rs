@@ -1,8 +1,9 @@
-//! Live and segmented network streams: HLS playlists (MPEG-TS segments) and
-//! endless radio streams (MP3, AAC). A pump thread downloads the stream and
+//! Live and segmented network streams: HLS playlists (MPEG-TS or fragmented MP4
+//! segments, sound in the same or in a separate playlist) and endless radio
+//! streams (MP3, AAC). A pump thread downloads the stream and
 //! splits it into timed packets; the playback threads decode from that buffer.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -37,13 +38,32 @@ fn io_err(e: impl std::fmt::Display) -> MediaError {
 // Playlists
 // ----------------------------------------------------------------------------
 
+/// A resource, or a byte range (offset, length) of it.
+#[derive(Clone, Debug, PartialEq)]
+struct Part {
+    url: String,
+    range: Option<(u64, u64)>,
+}
+
+impl Part {
+    fn get(&self) -> std::result::Result<Vec<u8>, String> {
+        super::net::get_part(&self.url, self.range, MAX_BODY)
+            .map(|r| r.1)
+            .map_err(|e| e.to_string())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct Segment {
-    url: String,
+    part: Part,
+    /// Initialization section (fragmented MP4).
+    map: Option<Part>,
     seq: u64,
     dur: f64,
     /// The timestamps restart here (`#EXT-X-DISCONTINUITY`).
     disc: bool,
+    /// How many restarts precede this segment in the whole stream.
+    run: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -72,11 +92,39 @@ impl MediaPlaylist {
     }
 }
 
+/// One quality of a stream.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Variant {
+    bandwidth: u64,
+    url: String,
+    /// Playlist of the sound, when it is not in the variant itself.
+    audio: Option<String>,
+    /// Every codec it names is one we decode.
+    playable: bool,
+}
+
 #[derive(Debug, PartialEq)]
 enum Playlist {
-    /// Variant streams by bandwidth.
-    Master(Vec<(u64, String)>),
+    Master(Vec<Variant>),
     Media(MediaPlaylist),
+}
+
+/// Whether a `CODECS` list only names H.264, HEVC, AAC and MP3.
+fn decodable(codecs: &str) -> bool {
+    codecs.split(',').map(str::trim).all(|c| {
+        ["avc1", "avc3", "hvc1", "hev1", "mp4a"]
+            .iter()
+            .any(|k| c.starts_with(k))
+    })
+}
+
+/// "length[@offset]"; without an offset the range follows the previous one.
+fn byte_range(s: &str, next: u64) -> Option<(u64, u64)> {
+    let (len, at) = match s.trim().split_once('@') {
+        Some((len, at)) => (len, at.trim().parse().ok()?),
+        None => (s.trim(), next),
+    };
+    Some((at, len.trim().parse().ok()?))
 }
 
 fn join(base: &str, uri: &str) -> String {
@@ -107,26 +155,41 @@ fn attr<'a>(line: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 
-/// An HLS playlist (RFC 8216). Encrypted and fragmented-MP4 streams are refused.
+/// An HLS playlist (RFC 8216). Encrypted streams are refused.
 fn parse_hls(base: &str, text: &str) -> std::result::Result<Playlist, String> {
     let mut variants = Vec::new();
     let mut pl = MediaPlaylist::default();
     let mut seq = 0u64;
     let mut dur = None;
     let mut disc = false;
-    let mut bandwidth = None;
+    let mut run = 0u64;
+    let mut map = None;
+    let mut range: Option<&str> = None;
+    let mut range_end = 0u64;
+    let mut variant = None;
+    // (group, address, default) of the separate audio playlists
+    let mut sounds: Vec<(String, Option<String>, bool)> = Vec::new();
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
         if let Some(tag) = line.strip_prefix('#') {
             let name = tag.split(':').next().unwrap_or_default();
             let value = tag.split_once(':').map_or("", |v| v.1);
             match name {
                 "EXT-X-STREAM-INF" => {
-                    bandwidth = Some(
-                        attr(line, "BANDWIDTH")
+                    // `audio` holds the group name until every line is read
+                    variant = Some(Variant {
+                        bandwidth: attr(line, "BANDWIDTH")
                             .and_then(|b| b.parse().ok())
                             .unwrap_or(0),
-                    )
+                        url: String::new(),
+                        audio: attr(line, "AUDIO").map(str::to_string),
+                        playable: attr(line, "CODECS").is_none_or(decodable),
+                    })
                 }
+                "EXT-X-MEDIA" if attr(line, "TYPE") == Some("AUDIO") => sounds.push((
+                    attr(line, "GROUP-ID").unwrap_or_default().to_string(),
+                    attr(line, "URI").map(|u| join(base, u)),
+                    attr(line, "DEFAULT") == Some("YES"),
+                )),
                 "EXT-X-MEDIA-SEQUENCE" => seq = value.trim().parse().unwrap_or(0),
                 "EXT-X-TARGETDURATION" => pl.target = value.trim().parse().unwrap_or(0.0),
                 "EXTINF" => {
@@ -138,27 +201,57 @@ fn parse_hls(base: &str, text: &str) -> std::result::Result<Playlist, String> {
                             .unwrap_or(0.0),
                     )
                 }
-                "EXT-X-DISCONTINUITY" => disc = true,
+                "EXT-X-DISCONTINUITY" => {
+                    disc = true;
+                    run += 1;
+                }
+                "EXT-X-DISCONTINUITY-SEQUENCE" => run = value.trim().parse().unwrap_or(0),
+                "EXT-X-BYTERANGE" => range = Some(value),
                 "EXT-X-ENDLIST" => pl.ended = true,
                 "EXT-X-KEY" if attr(line, "METHOD").is_some_and(|m| m != "NONE") => {
                     return Err("encrypted streams are not supported".into())
                 }
-                "EXT-X-MAP" => return Err("streams in fragmented MP4 are not supported".into()),
+                "EXT-X-MAP" => {
+                    let uri = attr(line, "URI").ok_or("initialization section without address")?;
+                    map = Some(Part {
+                        url: join(base, uri),
+                        range: attr(line, "BYTERANGE").and_then(|r| byte_range(r, 0)),
+                    });
+                }
                 _ => {}
             }
-        } else if let Some(bw) = bandwidth.take() {
-            variants.push((bw, join(base, line)));
-        } else if let Some(d) = dur.take() {
-            pl.segs.push(Segment {
+        } else if let Some(v) = variant.take() {
+            variants.push(Variant {
                 url: join(base, line),
+                ..v
+            });
+        } else if let Some(d) = dur.take() {
+            let range = range.take().and_then(|r| byte_range(r, range_end));
+            range_end = range.map_or(0, |(at, len)| at.saturating_add(len));
+            pl.segs.push(Segment {
+                part: Part {
+                    url: join(base, line),
+                    range,
+                },
+                map: map.clone(),
                 seq,
                 dur: d,
                 disc: std::mem::take(&mut disc),
+                run,
             });
             seq += 1;
         }
     }
     if !variants.is_empty() {
+        for v in &mut variants {
+            let group = v.audio.take();
+            let mut of_group = sounds.iter().filter(|s| Some(&s.0) == group.as_ref());
+            v.audio = of_group
+                .clone()
+                .find(|s| s.2)
+                .or_else(|| of_group.next())
+                .and_then(|s| s.1.clone());
+        }
         return Ok(Playlist::Master(variants));
     }
     if pl.segs.is_empty() && pl.ended {
@@ -501,43 +594,102 @@ impl Clock {
     }
 }
 
-/// Splits a TS segment into timed packets.
+/// A packet as its container gives it.
+pub(super) struct Raw {
+    pub video: bool,
+    /// Presentation time on the 90 kHz clock.
+    pub pts: Option<i64>,
+    pub key: bool,
+    pub data: Vec<u8>,
+    /// Samples and sample rate of an audio frame, when known.
+    pub samples: Option<(i64, i64)>,
+}
+
+/// The packets of a segment and the codecs of its streams.
 #[derive(Default)]
-struct TsSplit {
+pub(super) struct Tracks {
+    pub video: Option<Codec>,
+    pub audio: Option<Codec>,
+    pub raw: Vec<Raw>,
+}
+
+fn split_ts(bytes: &[u8]) -> std::result::Result<Tracks, String> {
+    let file = filmcraft_mpegts::open(bytes).map_err(|e| e.to_string())?;
+    let vi = file.find(Kind::Video, |c| matches!(c, Codec::H264 | Codec::Hevc));
+    let ai = file.find(Kind::Audio, |c| {
+        matches!(c, Codec::AacAdts | Codec::MpegAudio)
+    });
+    let mut raw = Vec::new();
+    for (si, video) in [(vi, true), (ai, false)] {
+        let Some(si) = si else { continue };
+        let st = &file.streams[si];
+        for (ui, u) in st.units.iter().enumerate() {
+            let Ok(data) = file.read_unit(bytes, si, ui) else {
+                continue;
+            };
+            let samples = (!video)
+                .then(|| filmcraft_mpegts::frame_info(&st.codec, &data))
+                .flatten()
+                .map(|f| (f.samples as i64, f.sample_rate.max(1) as i64));
+            raw.push(Raw {
+                video,
+                pts: u.pts,
+                key: u.key,
+                data,
+                samples,
+            });
+        }
+    }
+    Ok(Tracks {
+        video: vi.map(|i| file.streams[i].codec.clone()),
+        audio: ai.map(|i| file.streams[i].codec.clone()),
+        raw,
+    })
+}
+
+/// Timestamp origins (90 kHz, media time) by run of the stream, shared by the
+/// video and the audio playlists so that both stay in step.
+type Origins = Arc<Mutex<HashMap<u64, (i64, i64)>>>;
+
+/// Turns segments into timed packets.
+#[derive(Default)]
+struct Splitter {
     clock: Clock,
+    origins: Option<Origins>,
     last_audio: Option<(i64, i64)>,
     /// Video and audio codecs of the last segment.
     codecs: (Option<Codec>, Option<Codec>),
 }
 
-impl TsSplit {
-    fn segment(&mut self, bytes: &[u8], seg: &Segment) -> std::result::Result<Vec<Pkt>, String> {
-        let file = filmcraft_mpegts::open(bytes).map_err(|e| e.to_string())?;
-        let vi = file.find(Kind::Video, |c| matches!(c, Codec::H264 | Codec::Hevc));
-        let ai = file.find(Kind::Audio, |c| {
-            matches!(c, Codec::AacAdts | Codec::MpegAudio)
-        });
-        self.codecs = (
-            vi.map(|i| file.streams[i].codec.clone()),
-            ai.map(|i| file.streams[i].codec.clone()),
-        );
-        let mut raw = Vec::new();
-        for (si, video) in [(vi, true), (ai, false)] {
-            let Some(si) = si else { continue };
-            let st = &file.streams[si];
-            for (ui, u) in st.units.iter().enumerate() {
-                let Ok(data) = file.read_unit(bytes, si, ui) else {
-                    continue;
-                };
-                let samples = (!video)
-                    .then(|| filmcraft_mpegts::frame_info(&st.codec, &data))
-                    .flatten()
-                    .map(|f| (f.samples as i64, f.sample_rate.max(1) as i64));
-                raw.push((video, u.pts, u.key, data, samples));
+impl Splitter {
+    fn new(origins: Option<Origins>) -> Self {
+        Self {
+            origins,
+            ..Self::default()
+        }
+    }
+
+    /// The origin of a new run whose first timestamp is `min`: the one the
+    /// other playlist found for the same run, if it makes sense here.
+    fn origin(&self, min: i64, run: u64) -> (i64, i64) {
+        let own = (min, self.clock.expected);
+        let Some(o) = &self.origins else { return own };
+        let mut o = o.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(&(p0, t0)) = o.get(&run) {
+            let t = t0 + (min - p0) * NS / 90_000;
+            if (t - self.clock.expected).abs() < 10 * NS {
+                return (p0, t0);
             }
         }
-        let Some(min) = raw.iter().filter_map(|r| r.1).min() else {
-            return Ok(Vec::new());
+        o.insert(run, own);
+        own
+    }
+
+    fn segment(&mut self, tracks: Tracks, seg: &Segment) -> Vec<Pkt> {
+        let raw = tracks.raw;
+        self.codecs = (tracks.video, tracks.audio);
+        let Some(min) = raw.iter().filter_map(|r| r.pts).min() else {
+            return Vec::new();
         };
         let min = self.clock.unwrap(min);
         let fresh = match self.clock.map {
@@ -545,7 +697,7 @@ impl TsSplit {
             Some(_) => seg.disc || (self.clock.ns(min) - self.clock.expected).abs() > 5 * NS,
         };
         if fresh {
-            self.clock.map = Some((min, self.clock.expected));
+            self.clock.map = Some(self.origin(min, seg.run));
             self.last_audio = None;
         }
         let start = self.clock.ns(min);
@@ -553,8 +705,9 @@ impl TsSplit {
         let mut last_video = start;
         let mut out = Vec::with_capacity(raw.len());
         let mut max_pts = min;
-        for (video, pts, key, data, samples) in raw {
-            let pts = pts.map(|p| self.clock.unwrap(p));
+        for r in raw {
+            let video = r.video;
+            let pts = r.pts.map(|p| self.clock.unwrap(p));
             if let Some(p) = pts {
                 max_pts = max_pts.max(p);
             }
@@ -568,23 +721,35 @@ impl TsSplit {
                     (None, Some((t, d))) => t + d,
                     (None, None) => start,
                 };
-                let d = samples.map_or(0, |(n, r)| n * NS / r);
+                let d = r.samples.map_or(0, |(n, r)| n * NS / r);
                 self.last_audio = Some((t, d));
                 t
             };
             out.push(Pkt {
                 video,
                 t,
-                key: key || !video,
-                data: Arc::new(data),
+                key: r.key || !video,
+                data: Arc::new(r.data),
             });
         }
         self.clock.last = Some(max_pts);
-        Ok(out)
+        out
     }
 }
 
-fn hls_pump(feed: Arc<Feed>, url: String, mut pl: MediaPlaylist) {
+/// Download a segment (and its initialization section, kept in `init`).
+fn fetch(seg: &Segment, init: &mut Option<(Part, Vec<u8>)>) -> std::result::Result<Tracks, String> {
+    let bytes = seg.part.get()?;
+    let Some(map) = seg.map.as_ref().filter(|_| super::fmp4::is_mp4(&bytes)) else {
+        return split_ts(&bytes);
+    };
+    if init.as_ref().is_none_or(|(p, _)| p != map) {
+        *init = Some((map.clone(), map.get()?));
+    }
+    super::fmp4::split(init.as_ref().map_or(&[], |i| i.1.as_slice()), &bytes)
+}
+
+fn hls_pump(feed: Arc<Feed>, url: String, mut pl: MediaPlaylist, origins: Option<Origins>) {
     let starts = pl.starts();
     let live = !pl.ended;
     let mut next = match pl.segs.first() {
@@ -592,7 +757,8 @@ fn hls_pump(feed: Arc<Feed>, url: String, mut pl: MediaPlaylist) {
         Some(f) => f.seq,
         None => 0,
     };
-    let mut split = TsSplit::default();
+    let mut split = Splitter::new(origins.clone());
+    let mut init = None;
     let mut epoch = feed.epoch();
     let mut reloaded = Instant::now();
     let mut failures = 0;
@@ -602,7 +768,7 @@ fn hls_pump(feed: Arc<Feed>, url: String, mut pl: MediaPlaylist) {
             epoch = e;
             let k = starts.partition_point(|&s| s <= t).saturating_sub(1);
             next = pl.segs.get(k).map_or(next, |s| s.seq);
-            split = TsSplit::default();
+            split = Splitter::new(origins.clone());
             split.clock.expected = starts.get(k).copied().unwrap_or(0);
             feed.lock().run_start = split.clock.expected;
         }
@@ -651,15 +817,13 @@ fn hls_pump(feed: Arc<Feed>, url: String, mut pl: MediaPlaylist) {
             }
             continue;
         };
-        let pkts = super::net::get(&seg.url, MAX_BODY)
-            .map_err(|e| e.to_string())
-            .and_then(|(_, bytes)| {
-                let seg = Segment {
-                    disc: seg.disc || std::mem::take(&mut jumped),
-                    ..seg.clone()
-                };
-                split.segment(&bytes, &seg)
-            });
+        let pkts = fetch(&seg, &mut init).map(|tracks| {
+            let seg = Segment {
+                disc: seg.disc || std::mem::take(&mut jumped),
+                ..seg.clone()
+            };
+            split.segment(tracks, &seg)
+        });
         next = seg.seq + 1;
         match pkts {
             Ok(p) => {
@@ -668,7 +832,7 @@ fn hls_pump(feed: Arc<Feed>, url: String, mut pl: MediaPlaylist) {
                 feed.push(epoch, p);
             }
             Err(e) => {
-                eprintln!("stream segment {}: {e}", seg.url);
+                eprintln!("stream segment {}: {e}", seg.part.url);
                 jumped = true;
                 failures += 1;
                 if failures >= 5 {
@@ -868,6 +1032,8 @@ impl AudioState {
 pub struct LiveSource {
     info: MediaInfo,
     feed: Arc<Feed>,
+    /// Where the sound comes from: `feed`, or its own playlist.
+    audio_feed: Arc<Feed>,
     vcodec: Option<Codec>,
     acodec: Option<Codec>,
     frame_ns: i64,
@@ -879,8 +1045,10 @@ pub struct LiveSource {
 
 impl Drop for LiveSource {
     fn drop(&mut self) {
-        self.feed.stop.store(true, Ordering::SeqCst);
-        self.feed.cv.notify_all();
+        for f in [&self.feed, &self.audio_feed] {
+            f.stop.store(true, Ordering::SeqCst);
+            f.cv.notify_all();
+        }
     }
 }
 
@@ -953,31 +1121,60 @@ fn read_some(r: &mut dyn Read, buf: &mut [u8]) -> usize {
     n
 }
 
+/// Download `pl` in the background.
+fn start_pump(
+    url: String,
+    pl: MediaPlaylist,
+    origins: Option<Origins>,
+) -> std::result::Result<Arc<Feed>, String> {
+    let feed = Arc::new(Feed::new(pl.ended));
+    let f = feed.clone();
+    std::thread::Builder::new()
+        .name("ondrane-hls".into())
+        .spawn(move || hls_pump(f, url, pl, origins))
+        .map_err(|e| e.to_string())?;
+    Ok(feed)
+}
+
+/// The separate sound of a stream. The pictures play without it if it fails.
+fn start_audio(url: String, origins: Origins) -> Option<Arc<Feed>> {
+    let started = super::net::get(&url, MAX_BODY)
+        .map_err(|e| e.to_string())
+        .and_then(|(_, b)| parse_hls(&url, &String::from_utf8_lossy(&b)))
+        .and_then(|pl| match pl {
+            Playlist::Media(pl) => start_pump(url.clone(), pl, Some(origins)),
+            Playlist::Master(_) => Err("not a media playlist".into()),
+        });
+    started
+        .map_err(|e| eprintln!("stream audio {url}: {e}"))
+        .ok()
+}
+
 fn open_hls(mut url: String, text: &str) -> std::result::Result<LiveSource, String> {
     let mut pl = parse_hls(&url, text)?;
+    let mut audio = None;
     for _ in 0..3 {
         let Playlist::Master(mut variants) = pl else {
             break;
         };
         // the best quality: segments are fetched ahead, slow links catch up
-        variants.sort_by_key(|v| v.0);
-        let (_, v) = variants.pop().ok_or("no stream in the playlist")?;
-        let (_, body) = super::net::get(&v, MAX_BODY).map_err(|e| e.to_string())?;
-        url = v;
+        variants.sort_by_key(|v| (v.playable, v.bandwidth));
+        let v = variants.pop().ok_or("no stream in the playlist")?;
+        let (_, body) = super::net::get(&v.url, MAX_BODY).map_err(|e| e.to_string())?;
+        audio = v.audio.filter(|a| *a != v.url);
+        url = v.url;
         pl = parse_hls(&url, &String::from_utf8_lossy(&body))?;
     }
     let Playlist::Media(pl) = pl else {
         return Err("nested variant playlists".into());
     };
     let duration = if pl.ended { pl.duration_ns() } else { 0 };
-    let feed = Arc::new(Feed::new(pl.ended));
-    let f = feed.clone();
-    let u = url.clone();
-    std::thread::Builder::new()
-        .name("ondrane-hls".into())
-        .spawn(move || hls_pump(f, u, pl))
-        .map_err(|e| e.to_string())?;
-    LiveSource::start(feed, duration, "HLS", None, |b| {
+    let origins = audio.is_some().then(Origins::default);
+    let feed = start_pump(url, pl, origins.clone())?;
+    let audio = audio
+        .zip(origins)
+        .and_then(|(url, origins)| start_audio(url, origins));
+    LiveSource::start(feed, audio, duration, "HLS", None, |b| {
         b.deliveries >= 1 && !b.pkts.is_empty()
     })
 }
@@ -1013,29 +1210,32 @@ fn open_radio(
         .name("ondrane-radio".into())
         .spawn(move || radio_pump(f, url, body, cutter))
         .map_err(|e| e.to_string())?;
-    LiveSource::start(feed, 0, "Stream", title, |b| b.pkts.len() >= 8)
+    LiveSource::start(feed, None, 0, "Stream", title, |b| b.pkts.len() >= 8)
 }
 
 impl LiveSource {
     /// Wait for the first packets, then describe the streams from them.
     fn start(
         feed: Arc<Feed>,
+        separate_audio: Option<Arc<Feed>>,
         duration_ns: i64,
         container: &str,
         title: Option<String>,
         ready: impl Fn(&Buf) -> bool,
     ) -> std::result::Result<Self, String> {
         let stop = |e: String| {
-            feed.stop.store(true, Ordering::SeqCst);
+            for f in std::iter::once(&feed).chain(&separate_audio) {
+                f.stop.store(true, Ordering::SeqCst);
+            }
             e
         };
         let deadline = Instant::now() + STALL;
-        let (vpkts, apkts, vcodec, acodec) = {
+        // the first packets of a kind and their codec
+        let first = |feed: &Feed, video: bool| -> std::result::Result<_, String> {
             let mut b = feed.lock();
             while !ready(&b) && !b.end {
                 if Instant::now() > deadline {
-                    drop(b);
-                    return Err(stop("the stream does not answer".into()));
+                    return Err("the stream does not answer".into());
                 }
                 b = feed
                     .cv
@@ -1044,20 +1244,24 @@ impl LiveSource {
                     .unwrap_or_else(|e| e.into_inner().0);
             }
             if b.pkts.is_empty() {
-                let e = b.error.clone().unwrap_or_else(|| "no playable data".into());
-                drop(b);
-                return Err(stop(e));
+                return Err(b.error.clone().unwrap_or_else(|| "no playable data".into()));
             }
-            let part = |v: bool| -> Vec<Pkt> {
-                b.pkts
-                    .iter()
-                    .filter(|p| p.video == v)
-                    .take(300)
-                    .cloned()
-                    .collect()
-            };
-            (part(true), part(false), b.vcodec.clone(), b.acodec.clone())
+            let pkts: Vec<Pkt> = b
+                .pkts
+                .iter()
+                .filter(|p| p.video == video)
+                .take(300)
+                .cloned()
+                .collect();
+            let codec = if video { &b.vcodec } else { &b.acodec };
+            Ok((pkts, codec.clone()))
         };
+        let (vpkts, vcodec) = first(&feed, true).map_err(stop)?;
+        let audio_feed = separate_audio.clone().unwrap_or_else(|| feed.clone());
+        let (apkts, acodec) = first(&audio_feed, false).unwrap_or_else(|e| {
+            eprintln!("stream audio: {e}");
+            (Vec::new(), None)
+        });
         let vcodec = vcodec.filter(|_| !vpkts.is_empty());
         let acodec = acodec.filter(|_| !apkts.is_empty());
         let mut frame_ns = NS / 25;
@@ -1155,6 +1359,7 @@ impl LiveSource {
         Ok(Self {
             info,
             feed,
+            audio_feed,
             vcodec,
             acodec,
             frame_ns,
@@ -1239,19 +1444,19 @@ impl LiveSource {
         let s1 = (start + frames as i64) * src_rate / rate + 2;
         let mut st = self.audio.lock().map_err(io_err)?;
         let st = &mut *st;
-        self.feed.play[1].store(s0 * NS / src_rate, Ordering::SeqCst);
+        self.audio_feed.play[1].store(s0 * NS / src_rate, Ordering::SeqCst);
         let silence = AudioBuffer::silence(rate as u32, ainfo.channels.max(1) as usize, frames);
         let covered = st.ready
-            && st.epoch == self.feed.epoch()
+            && st.epoch == self.audio_feed.epoch()
             && (st.buf.is_empty() || (s0 >= st.start && s0 <= st.end() + 3 * src_rate));
         if !covered {
             let ns = (s0 * NS / src_rate - NS / 5).max(0);
-            match self.feed.locate(ns, false) {
+            match self.audio_feed.locate(ns, false) {
                 Ok((cursor, epoch)) => {
                     st.cursor = cursor;
                     st.epoch = epoch;
                 }
-                Err(MediaError::Io(_)) if !self.feed.seekable => return Ok(silence),
+                Err(MediaError::Io(_)) if !self.audio_feed.seekable => return Ok(silence),
                 Err(e) => return Err(e),
             }
             st.ready = true;
@@ -1263,7 +1468,7 @@ impl LiveSource {
             }
         }
         while st.end() < s1 && !st.eof {
-            let p = match self.feed.next(&mut st.cursor, st.epoch, false, STALL) {
+            let p = match self.audio_feed.next(&mut st.cursor, st.epoch, false, STALL) {
                 Next::Pkt(p) => p,
                 Next::End => {
                     st.eof = true;
@@ -1358,13 +1563,52 @@ mod tests {
     fn master_playlist() {
         let text = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,CODECS=\"mp4a.40.2,avc1.64001f\",RESOLUTION=848x480\nlow/index.m3u8\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=2000000\nhttps://cdn.example/high.m3u8\n";
         let pl = parse_hls("https://example.com/live/master.m3u8", text).unwrap();
+        let variant = |bandwidth, url: &str| Variant {
+            bandwidth,
+            url: url.into(),
+            audio: None,
+            playable: true,
+        };
         assert_eq!(
             pl,
             Playlist::Master(vec![
-                (800_000, "https://example.com/live/low/index.m3u8".into()),
-                (2_000_000, "https://cdn.example/high.m3u8".into()),
+                variant(800_000, "https://example.com/live/low/index.m3u8"),
+                variant(2_000_000, "https://cdn.example/high.m3u8"),
             ])
         );
+    }
+
+    #[test]
+    fn separate_audio_and_codecs() {
+        let text = include_str!("../../tests/fixtures/hls-fmp4/master.m3u8");
+        let Playlist::Master(v) = parse_hls("https://h.net/x/master.m3u8", text).unwrap() else {
+            panic!("not a master playlist");
+        };
+        assert!(!v[0].playable && v[1].playable);
+        assert_eq!(v[1].audio.as_deref(), Some("https://h.net/x/a/index.m3u8"));
+        // a rendition without address: the sound is in the variant
+        let text = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",DEFAULT=YES\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO=\"a\"\nv.m3u8\n";
+        let Playlist::Master(v) = parse_hls("https://h.net/m.m3u8", text).unwrap() else {
+            panic!("not a master playlist");
+        };
+        assert_eq!(v[0].audio, None);
+    }
+
+    #[test]
+    fn byte_ranges_and_init_sections() {
+        let text = "#EXTM3U\n#EXT-X-MAP:URI=\"m.mp4\",BYTERANGE=\"700@0\"\n#EXTINF:1,\n#EXT-X-BYTERANGE:100@700\nm.mp4\n#EXTINF:1,\n#EXT-X-BYTERANGE:50\nm.mp4\n#EXT-X-DISCONTINUITY\n#EXTINF:1,\nn.m4s\n#EXT-X-ENDLIST\n";
+        let Playlist::Media(pl) = parse_hls("https://h.net/p.m3u8", text).unwrap() else {
+            panic!("not a media playlist");
+        };
+        let ranges: Vec<_> = pl.segs.iter().map(|s| s.part.range).collect();
+        assert_eq!(ranges, [Some((700, 100)), Some((800, 50)), None]);
+        let map = pl.segs[0].map.as_ref().unwrap();
+        assert_eq!(
+            (map.url.as_str(), map.range),
+            ("https://h.net/m.mp4", Some((0, 700)))
+        );
+        assert_eq!(pl.segs.iter().map(|s| s.run).collect::<Vec<_>>(), [0, 0, 1]);
+        assert_eq!(byte_range("x@1", 0), None);
     }
 
     #[test]
@@ -1377,8 +1621,8 @@ mod tests {
         assert_eq!(pl.target, 4.0);
         let seqs: Vec<u64> = pl.segs.iter().map(|s| s.seq).collect();
         assert_eq!(seqs, [120, 121, 122]);
-        assert_eq!(pl.segs[0].url, "https://h.net/a/s120.ts");
-        assert_eq!(pl.segs[1].url, "https://h.net/x/s121.ts");
+        assert_eq!(pl.segs[0].part.url, "https://h.net/a/s120.ts");
+        assert_eq!(pl.segs[1].part.url, "https://h.net/x/s121.ts");
         assert!(pl.segs[2].disc && !pl.segs[1].disc);
         assert_eq!(pl.starts(), [0, 4 * NS, 7_500_000_000]);
         assert!(parse_hls(
@@ -1574,7 +1818,23 @@ mod online {
     #[test]
     #[ignore]
     fn hls_video_on_demand() {
-        let url = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
+        on_demand(
+            "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+            [0.0, 1.0, 2.0, 300.0, 301.0, 60.0],
+        );
+    }
+
+    /// Fragmented MP4, byte ranges and sound in a separate playlist.
+    #[test]
+    #[ignore]
+    fn hls_fragmented_mp4() {
+        on_demand(
+            "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8",
+            [0.0, 1.0, 2.0, 300.0, 301.0, 60.0],
+        );
+    }
+
+    fn on_demand(url: &str, at: [f64; 6]) {
         let t = Instant::now();
         let src = open(url).unwrap();
         let info = src.info().clone();
@@ -1590,7 +1850,7 @@ mod online {
             info.audio_streams
         );
         assert!(info.duration.seconds() > 500.0);
-        for s in [0.0, 1.0, 2.0, 300.0, 301.0, 60.0] {
+        for s in at {
             let t = Instant::now();
             let f = src
                 .video_frame(FrameRequest::full(Tick::from_seconds_f64(s)))

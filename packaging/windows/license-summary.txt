@@ -16,8 +16,8 @@ README. Fonts, themes and Rust dependencies retain their own licences.
 The licenses folder includes upstream notices and the MPL-covered
 option-ext source. See THIRD_PARTY_NOTICES.md for attribution and terms.
 
-VLC 3 must be installed separately. This package does not include VLC,
-its native playback libraries, plugins or codecs.
+The media engine is written in Rust and built into Ondrane: nothing else
+has to be installed.
 
 Ondrane is independent and is not affiliated with or endorsed by VideoLAN
 or Juxtopposed. Original Ondrane branding is MIT-licensed; the wordmark

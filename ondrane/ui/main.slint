@@ -11,10 +11,9 @@ import { LibrarySidebar, LibraryContent, MiniPlayer, QueuePanel } from "library.
 import { SettingsModal, QuickPanel, EqState } from "settings.slint";
 import { NetworkDialog, NewPlaylistDialog, ShortcutsDialog, SubtitlesDialog, CustomizeDialog, OnboardingDialog, AboutDialog } from "dialogs.slint";
 import { MenuLayer } from "menus.slint";
-import { DiscDialog, CaptureDialog, ConvertDialog, StreamDialog, VlcDialogBox, DropOverlay } from "extras.slint";
-import { Forms, VlcDialog, ConvertRow } from "state.slint";
+import { ErrorDialog, DropOverlay } from "extras.slint";
 
-export { Forms, VlcDialog, ConvertRow, AppState, Theme, Swatches, Icons, EqState, MediaItem, Crumb, MenuEntry, SettingRow, ShortcutRow, SubtitlePair, ToolItem, IconData }
+export { AppState, Theme, Swatches, Icons, EqState, MediaItem, Crumb, MenuEntry, SettingRow, ShortcutRow, SubtitlePair, ToolItem, IconData }
 
 export global Chrome {
     in-out property <bool> controls-visible: true;
@@ -132,7 +131,7 @@ export component MainWindow inherits Window {
     if AppState.dialog != 0: Scrim {
         dismiss => {
             if (AppState.dialog == 8) {
-                AppState.act("vlc-dialog:0");
+                AppState.act("close-error");
             } else if (AppState.dialog != 6) {
                 AppState.dialog = 0;
             }
@@ -173,30 +172,10 @@ export component MainWindow inherits Window {
             y: (parent.height - self.height) / 2;
             width: min(560px, root.width - 20px);
         }
-        if AppState.dialog == 8: VlcDialogBox {
+        if AppState.dialog == 8: ErrorDialog {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: min(560px, root.width - 20px);
-        }
-        if AppState.dialog == 9: DiscDialog {
-            x: (parent.width - self.width) / 2;
-            y: max(0px, (parent.height - self.height) / 2);
-            width: min(760px, root.width - 20px);
-        }
-        if AppState.dialog == 10: CaptureDialog {
-            x: (parent.width - self.width) / 2;
-            y: max(0px, (parent.height - self.height) / 2);
-            width: min(760px, root.width - 20px);
-        }
-        if AppState.dialog == 11: ConvertDialog {
-            x: (parent.width - self.width) / 2;
-            y: max(0px, (parent.height - self.height) / 2);
-            width: min(900px, root.width - 20px);
-        }
-        if AppState.dialog == 12: StreamDialog {
-            x: (parent.width - self.width) / 2;
-            y: max(0px, (parent.height - self.height) / 2);
-            width: min(760px, root.width - 20px);
         }
     }
 

@@ -1,5 +1,5 @@
 //! Audio output: a `cpal` stream fed from a sample ring, with volume, mute,
-//! 10-band equalizer and stereo modes. The device callback also drives the
+//! 10-band equalizer, sound effects and stereo modes. The device callback also drives the
 //! playback clock, so video follows the sound card.
 
 use std::collections::VecDeque;
@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
 
+use super::effects::Processor;
 use super::{AudioDevice, Shared};
 
 /// Interleaved samples (device channel layout) waiting to be played.
@@ -101,13 +102,15 @@ fn output_thread(
                 *f = None;
             }
         }
-        match rx.recv() {
-            Ok(Cmd::Device(id)) => {
-                drop(stream);
-                device_id = id;
+        // the same device again changes nothing
+        device_id = loop {
+            match rx.recv() {
+                Ok(Cmd::Device(id)) if id != device_id => break id,
+                Ok(_) => {}
+                Err(_) => return,
             }
-            Err(_) => return,
-        }
+        };
+        drop(stream);
     }
 }
 
@@ -207,7 +210,8 @@ fn make<T: SizedSample + FromSample<f32>>(
 struct Mixer {
     fmt: Format,
     eq: Equalizer,
-    eq_serial: u64,
+    effects: Processor,
+    serial: u64,
 }
 
 impl Mixer {
@@ -215,7 +219,8 @@ impl Mixer {
         Self {
             fmt,
             eq: Equalizer::new(fmt.rate, fmt.channels),
-            eq_serial: u64::MAX,
+            effects: Processor::new(fmt.rate, fmt.channels),
+            serial: u64::MAX,
         }
     }
 
@@ -247,13 +252,16 @@ impl Mixer {
                 }
             }
         }
-        let serial = shared.eq_serial.load(Ordering::SeqCst);
-        if serial != self.eq_serial {
-            self.eq_serial = serial;
+        let serial = shared.sound_serial.load(Ordering::SeqCst);
+        if serial != self.serial {
+            self.serial = serial;
             let eq = shared.eq.lock().ok().and_then(|e| *e);
             self.eq.configure(eq);
+            let (set, tags) = shared.effects.lock().map(|e| *e).unwrap_or_default();
+            self.effects.configure(set, tags);
         }
         self.eq.process(out);
+        self.effects.process(out);
         stereo_mode(out, ch, shared.channel_mode.load(Ordering::SeqCst));
         let gain = if shared.muted.load(Ordering::SeqCst) {
             0.0

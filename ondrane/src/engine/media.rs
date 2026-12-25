@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use filmcraft_media::{ByteReader, FrameRequest, MediaSource, SharedReader, SharedSource};
 
+use super::effects::ReplayGain;
 use super::lazy::{LazyMkv, LiveSubs};
 use super::subs::SubTrack;
 
@@ -196,6 +197,7 @@ pub struct Media {
     pub audio_langs: Vec<String>,
     pub subtitles: Vec<SubTrack>,
     pub title: Option<String>,
+    pub replay_gain: ReplayGain,
     /// Embedded text subtitles of a streamed Matroska, found while playing.
     pub live_subs: Option<Arc<LiveSubs>>,
 }
@@ -275,6 +277,11 @@ pub fn open(target: &Target) -> Result<Media, String> {
             title = file.info.title.clone().filter(|t| !t.trim().is_empty());
         }
     }
+    // music files carry their tags at one end or the other
+    let replay_gain = match target {
+        Target::File(_) if info.video.is_none() => replay_gain_tags(&reader),
+        _ => ReplayGain::default(),
+    };
     Ok(Media {
         source,
         length_ms,
@@ -283,8 +290,24 @@ pub fn open(target: &Target) -> Result<Media, String> {
         audio_langs,
         subtitles,
         title,
+        replay_gain,
         live_subs,
     })
+}
+
+fn replay_gain_tags(reader: &SharedReader) -> ReplayGain {
+    let len = reader.len();
+    let part = |at: u64, n: u64| {
+        let mut b = vec![0u8; n as usize];
+        match reader.read_at(at, &mut b) {
+            Ok(()) => ReplayGain::scan(&b),
+            Err(_) => ReplayGain::default(),
+        }
+    };
+    // covers in the tags may come first
+    let head = len.min(1 << 20);
+    let tail = (len - head).min(128 << 10);
+    part(0, head).or(part(len - tail, tail))
 }
 
 /// An HLS playlist, an M3U/PLS playlist or an endless stream.
@@ -305,6 +328,7 @@ fn open_live(url: &str) -> Result<Media, String> {
         audio_names,
         subtitles: Vec::new(),
         title,
+        replay_gain: ReplayGain::default(),
         live_subs: None,
         source: Arc::new(src),
     })

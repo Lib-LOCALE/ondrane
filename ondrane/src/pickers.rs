@@ -536,16 +536,6 @@ pub fn reveal(path: &std::path::Path) {
     }
 }
 
-pub fn pick_media_files() -> Vec<PathBuf> {
-    pick_media(true)
-}
-
-pub fn pick_lua() -> Option<PathBuf> {
-    pick_files("Install Add-on", "Lua scripts", "*.lua *.luac", false)
-        .into_iter()
-        .next()
-}
-
 pub fn pick_any_file(title: &str) -> Option<PathBuf> {
     pick_files(title, "All Files", "*", false)
         .into_iter()

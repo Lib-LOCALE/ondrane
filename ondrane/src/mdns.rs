@@ -1,6 +1,4 @@
-//! Chromecast discovery over mDNS (`_googlecast._tcp.local`), used next to
-//! libVLC's own renderer discoverer: many Linux builds of VLC 3 ship without
-//! the microdns module, so it would never find anything there.
+//! Chromecast discovery over mDNS (`_googlecast._tcp.local`).
 
 use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
