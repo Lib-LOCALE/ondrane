@@ -356,12 +356,6 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
                 "Shows the onboarding (media folder, theme and colour) the next time Ondrane starts.",
             ));
             r.push(header("Diagnostics"));
-            r.push(toggle_info(
-                "app.devmode",
-                "Developer mode",
-                g.developer_mode,
-                "The advanced options are shown by default.",
-            ));
             r.push(info_owned(tr_fmt(
                 "Settings file: {}",
                 &[&library::tilde(&OndraneSettings::config_path())],
@@ -1261,10 +1255,6 @@ pub fn set_bool(st: &mut State, key: &str, v: bool) -> Effect {
         "app.welcome" => s.app.global.onboarding_completed = !v,
         "app.dialogs" => s.app.global.show_error_dialogs = v,
         "app.updates" => s.app.global.check_updates = v,
-        "app.devmode" => {
-            s.app.global.developer_mode = v;
-            st.settings_advanced = v || st.settings_advanced;
-        }
         "ui.title" => s.app.interface.show_filename_in_title = v,
         "ui.compact" => s.app.interface.start_compact = v,
         "ui.embedded" => {
