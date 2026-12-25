@@ -3,10 +3,9 @@
 //! services ("Last.fm submission URL").
 
 use md5::{Digest, Md5};
-use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::mpsc;
-use std::time::Duration;
+
+use crate::engine::request;
 
 #[derive(Debug, Clone)]
 pub struct Track {
@@ -46,64 +45,14 @@ fn urlencode(s: &str) -> String {
     out
 }
 
-/// Split "http[s]://host[:port]/path" (scheme optional).
-fn split_url(url: &str) -> (String, u16, String) {
-    let trimmed = url.trim();
-    let (rest, default_port) = if let Some(stripped) = trimmed.strip_prefix("https://") {
-        (stripped, 443)
-    } else if let Some(stripped) = trimmed.strip_prefix("http://") {
-        (stripped, 80)
+/// The server's address: HTTPS unless the user wrote `http://` themselves.
+fn server_url(url: &str) -> String {
+    let url = url.trim();
+    if crate::engine::is_http(url) {
+        url.to_string()
     } else {
-        (trimmed, 80)
-    };
-
-    let (hostport, path) = match rest.find('/') {
-        Some(i) => (&rest[..i], rest[i..].to_string()),
-        None => (rest, "/".to_string()),
-    };
-
-    let (host, port) = if hostport.starts_with('[') {
-        // IPv6 bracketed address: [::1]:port or [::1]
-        if let Some(end_bracket) = hostport.find(']') {
-            let h = &hostport[1..end_bracket];
-            let remainder = &hostport[end_bracket + 1..];
-            let p = remainder
-                .strip_prefix(':')
-                .and_then(|p| p.parse().ok())
-                .unwrap_or(default_port);
-            (h.to_string(), p)
-        } else {
-            (hostport.to_string(), default_port)
-        }
-    } else {
-        match hostport.rsplit_once(':') {
-            Some((h, p)) => (h.to_string(), p.parse().unwrap_or(default_port)),
-            None => (hostport.to_string(), default_port),
-        }
-    };
-    (host, port, path)
-}
-
-/// Minimal blocking HTTP/1.0 request; returns the response body.
-fn http(method: &str, url: &str, body: &str) -> Option<String> {
-    let (host, port, path) = split_url(url);
-    let mut addrs = (host.as_str(), port).to_socket_addrs().ok()?;
-    let target_addr = addrs.next()?;
-    let mut s = TcpStream::connect_timeout(&target_addr, Duration::from_secs(10)).ok()?;
-    s.set_read_timeout(Some(Duration::from_secs(15))).ok()?;
-    s.set_write_timeout(Some(Duration::from_secs(15))).ok()?;
-    let req = if method == "POST" {
-        format!(
-            "POST {path} HTTP/1.0\r\nHost: {host}\r\nUser-Agent: Ondrane\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        )
-    } else {
-        format!("GET {path} HTTP/1.0\r\nHost: {host}\r\nUser-Agent: Ondrane\r\n\r\n")
-    };
-    s.write_all(req.as_bytes()).ok()?;
-    let mut resp = String::new();
-    s.read_to_string(&mut resp).ok()?;
-    resp.split_once("\r\n\r\n").map(|(_, b)| b.to_string())
+        format!("https://{url}")
+    }
 }
 
 struct Session {
@@ -123,7 +72,7 @@ fn handshake(server: &str, user: &str, password: &str) -> Option<Session> {
         server.trim_end_matches('/'),
         urlencode(user)
     );
-    let body = http("GET", &url, "")?;
+    let body = request(&url, None)?;
     let mut lines = body.lines();
     if lines.next()?.trim() != "OK" {
         return None;
@@ -138,6 +87,7 @@ fn handshake(server: &str, user: &str, password: &str) -> Option<Session> {
 impl Scrobbler {
     pub fn start(server: String, user: String, password: String) -> Self {
         let (tx, rx) = mpsc::channel::<Msg>();
+        let server = server_url(&server);
         std::thread::spawn(move || {
             let mut session: Option<Session> = None;
             for msg in rx {
@@ -155,7 +105,7 @@ impl Scrobbler {
                             urlencode(&t.album),
                             t.length_s
                         );
-                        http("POST", &s.now_url, &body)
+                        request(&s.now_url, Some(&body))
                     }
                     Msg::Submit(t) => {
                         let body = format!(
@@ -167,7 +117,7 @@ impl Scrobbler {
                             t.length_s,
                             urlencode(&t.album)
                         );
-                        http("POST", &s.submit_url, &body)
+                        request(&s.submit_url, Some(&body))
                     }
                 };
                 // BADSESSION or network failure: handshake again next time
@@ -201,20 +151,25 @@ mod tests {
         assert_eq!(md5_hex("abc"), "900150983cd24fb0d6963f7d28e17f72");
         assert_eq!(urlencode("a b&c"), "a%20b%26c");
         assert_eq!(
-            split_url("post.audioscrobbler.com"),
-            ("post.audioscrobbler.com".into(), 80, "/".into())
+            server_url(" post.audioscrobbler.com "),
+            "https://post.audioscrobbler.com"
         );
-        assert_eq!(
-            split_url("http://turtle.libre.fm:8080/x"),
-            ("turtle.libre.fm".into(), 8080, "/x".into())
-        );
-        assert_eq!(
-            split_url("https://post.audioscrobbler.com/path"),
-            ("post.audioscrobbler.com".into(), 443, "/path".into())
-        );
-        assert_eq!(
-            split_url("http://[::1]:8080/x"),
-            ("::1".into(), 8080, "/x".into())
-        );
+        assert_eq!(server_url("https://libre.fm/x"), "https://libre.fm/x");
+        assert_eq!(server_url("http://[::1]:8080/x"), "http://[::1]:8080/x");
+    }
+
+    #[test]
+    fn https_is_never_sent_in_clear() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = std::thread::spawn(move || {
+            let mut first = [0u8; 1];
+            let (mut c, _) = listener.accept().unwrap();
+            std::io::Read::read_exact(&mut c, &mut first).unwrap();
+            first[0]
+        });
+        assert!(request(&format!("https://127.0.0.1:{port}/?a=secret"), None).is_none());
+        // 0x16: a TLS handshake, not "GET"
+        assert_eq!(seen.join().unwrap(), 0x16);
     }
 }

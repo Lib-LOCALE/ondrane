@@ -73,6 +73,14 @@ impl Drop for RemoteServer {
     }
 }
 
+/// A password easy to type on a phone: 10 letters and digits, none ambiguous.
+pub fn random_password() -> String {
+    const T: &[u8; 32] = b"abcdefghjkmnpqrstuvwxyz23456789_";
+    let mut raw = [0u8; 10];
+    getrandom::fill(&mut raw).expect("the system has no random source");
+    raw.iter().map(|b| T[(b & 31) as usize] as char).collect()
+}
+
 fn base64(input: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
@@ -316,6 +324,13 @@ mod tests {
         assert_eq!(percent_decode("%aé%🚀%"), "%aé%🚀%");
         assert_eq!(percent_decode("seek%3A0.5"), "seek:0.5");
         assert_eq!(percent_decode("%C3%A9"), "é");
+    }
+
+    #[test]
+    fn random_passwords() {
+        let (a, b) = (random_password(), random_password());
+        assert_eq!(a.len(), 10);
+        assert_ne!(a, b);
     }
 
     #[test]
