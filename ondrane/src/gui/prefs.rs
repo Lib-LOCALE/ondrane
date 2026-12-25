@@ -3,7 +3,6 @@
 //! messages and add-ons.
 
 use super::*;
-use crate::options::DEINT_METHODS;
 
 /// Theme tokens a skin file may override (see `ui/theme.slint`).
 pub const SKIN_TOKENS: [&str; 20] = [
@@ -38,9 +37,7 @@ fn preset_key(k: &str) -> bool {
     [
         "audio.",
         "comp.",
-        "sp.",
         "widen.",
-        "vf.",
         "crop.",
         "video.zoom",
         "sub.size",
@@ -56,7 +53,7 @@ fn builtin_presets() -> Vec<(&'static str, serde_json::Value)> {
         (
             "Anime",
             serde_json::json!({
-                "extra": {"vf.posterize": false, "audio.widen": true},
+                "extra": {"audio.widen": true},
                 "picture": {"enabled": true, "brightness": 1.05, "contrast": 1.1,
                             "saturation": 1.35, "hue": 0.0, "gamma": 1.0}
             }),
@@ -175,7 +172,8 @@ impl Controller {
             self.apply_audio_effects();
             self.sync_eq_ui();
             self.apply_framing();
-            self.schedule_apply(crate::options::Apply::Engine);
+            self.apply_output_device();
+            self.apply_subtitle_style();
         }
         self.save_settings();
         self.refresh_quick();
@@ -204,16 +202,6 @@ impl Controller {
                 self.screen_names()
             } else {
                 vec![tr("Current screen")]
-            },
-            drives: if want(4) {
-                extras::optical_drives()
-            } else {
-                vec![]
-            },
-            addons: if want(12) {
-                crate::addons::list(None)
-            } else {
-                vec![]
             },
             remote_url: {
                 let s = &self.st.borrow().settings;
@@ -270,10 +258,9 @@ impl Controller {
             "lastfm.enable" | "lastfm.user" | "lastfm.pass" | "lastfm.url" => {
                 self.apply_scrobbler()
             }
-            "video.deint-method" => self.apply_deinterlace(),
             "video.scale" | "video.zoom" | "video.position" => self.apply_framing(),
             "audio.device" | "audio.speakers" => self.apply_output_device(),
-            "cast.discover" => self.start_cast_discovery(),
+            "cast.discover" => self.scan_lan_casts(),
             "lib.single" => {
                 if self.st.borrow().settings.ob("lib.single") {
                     window::listen_single_instance();
@@ -281,20 +268,15 @@ impl Controller {
             }
             "lib.use-ml" => self.refresh_browse(),
             k if k.starts_with("crop.") => self.apply_picture(),
+            k if ["audio.", "comp.", "widen."]
+                .iter()
+                .any(|p| k.starts_with(p)) =>
+            {
+                self.apply_audio_effects()
+            }
+            k if k.starts_with("sub.") => self.apply_subtitle_style(),
             "ui.tree" => self.refresh_queue(),
             _ => {}
-        }
-    }
-
-    pub(super) fn apply_deinterlace(&self) {
-        let Some(p) = self.player() else { return };
-        let s = &self.st.borrow().settings;
-        let method = DEINT_METHODS[(s.oi("video.deint-method").clamp(0, 10)) as usize].1;
-        match s.media.video.deinterlace {
-            crate::settings::DeinterlaceMode::Off => p.set_deinterlace(None),
-            crate::settings::DeinterlaceMode::On => p.set_deinterlace(Some(method)),
-            // automatic: libVLC decides per picture (":deinterlace=-1")
-            crate::settings::DeinterlaceMode::Automatic => {}
         }
     }
 
@@ -305,7 +287,6 @@ impl Controller {
         a.set_video_scale(s.ob("video.scale"));
         a.set_video_zoom(s.oi("video.zoom").clamp(0, 5) as i32);
         a.set_video_align(s.oi("video.position").clamp(0, 4) as i32);
-        a.set_visualizer(s.oi("audio.visual") > 0);
         a.set_fs_controls(s.ob("ui.fs-controls"));
     }
 
@@ -507,43 +488,9 @@ impl Controller {
             Some(Instant::now() + Duration::from_millis((secs.clamp(0.3, 30.0) * 1000.0) as u64));
     }
 
-    pub(super) fn addon_command(self: &Rc<Self>, head: &str, arg: &str) {
-        let Some((flag, path)) = arg.split_once(':') else {
-            return;
-        };
-        let list = crate::addons::list(None);
-        let Some(addon) = list.iter().find(|a| a.path.to_string_lossy() == path) else {
-            return;
-        };
-        let res = if head == "addon-remove" {
-            crate::addons::remove(addon).map(|_| ())
-        } else {
-            crate::addons::set_enabled(addon, flag == "true").map(|_| ())
-        };
-        match res {
-            Ok(()) => self.schedule_apply(crate::options::Apply::Engine),
-            Err(e) => self.show_error(&tr("Add-ons"), &e.to_string()),
-        }
-        self.refresh_settings();
-    }
-
     /// Commands raised by settings rows that need the controller.
     pub(super) fn settings_command(self: &Rc<Self>, head: &str, arg: &str) -> bool {
         match head {
-            "drive-index" => {
-                let i: usize = arg.parse().unwrap_or(0);
-                let drive = if i == 0 {
-                    String::new()
-                } else {
-                    let mut drives = extras::optical_drives();
-                    let cur = self.st.borrow().settings.os("play.drive");
-                    if !cur.is_empty() && !drives.contains(&cur) {
-                        drives.push(cur);
-                    }
-                    drives.get(i - 1).cloned().unwrap_or_default()
-                };
-                self.st.borrow_mut().settings.set_extra("play.drive", drive);
-            }
             "audio-device-index" => {
                 let i: usize = arg.parse().unwrap_or(0);
                 let id = if i == 0 {

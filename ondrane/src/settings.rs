@@ -36,14 +36,10 @@ pub struct AppGlobalSettings {
     pub show_error_dialogs: bool,
     /// Automatically check for application updates
     pub check_updates: bool,
-    /// Developer mode with debug overlays & verbose logs
+    /// Developer mode: advanced options shown by default
     pub developer_mode: bool,
     /// Has completed initial onboarding and profile selection
     pub onboarding_completed: bool,
-    /// Write a diagnostic log file
-    pub save_log: bool,
-    /// Log verbosity (0 errors only, 1 warnings, 2 debug)
-    pub log_detail: u8,
 }
 
 impl Default for AppGlobalSettings {
@@ -59,8 +55,6 @@ impl Default for AppGlobalSettings {
             check_updates: true,
             developer_mode: false,
             onboarding_completed: true, // Default to true so existing runs aren't blocked, but toggleable
-            save_log: false,
-            log_detail: 0,
         }
     }
 }
@@ -121,8 +115,6 @@ impl Default for AppInterfaceSettings {
 pub struct AppPrivacySettings {
     /// Remember recent media playback history
     pub remember_history: bool,
-    /// Fetch album art, movie posters and metadata from the internet
-    pub fetch_remote_metadata: bool,
     /// Send anonymous usage metrics and crash telemetry
     pub send_anonymous_telemetry: bool,
     /// Clear playback history on application exit
@@ -135,7 +127,6 @@ impl Default for AppPrivacySettings {
     fn default() -> Self {
         Self {
             remember_history: true,
-            fetch_remote_metadata: true,
             send_anonymous_telemetry: false,
             clear_history_on_exit: false,
             remember_position: true,
@@ -267,13 +258,6 @@ impl Default for MediaPlaybackSettings {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub enum DeinterlaceMode {
-    Off,
-    Automatic,
-    On,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum AspectRatio {
     Default,
@@ -316,7 +300,6 @@ pub struct MediaVideoSettings {
     pub disable_screensaver: bool,
     pub video_wallpaper_mode: bool,
     pub hardware_decoding: bool,
-    pub deinterlace: DeinterlaceMode,
     pub aspect_ratio: AspectRatio,
     pub crop_geometry: Option<String>,
     pub picture_adjust: PictureAdjustSettings,
@@ -330,7 +313,6 @@ impl Default for MediaVideoSettings {
             disable_screensaver: true,
             video_wallpaper_mode: false,
             hardware_decoding: true,
-            deinterlace: DeinterlaceMode::Automatic,
             aspect_ratio: AspectRatio::Default,
             crop_geometry: None,
             picture_adjust: PictureAdjustSettings::default(),
@@ -583,72 +565,6 @@ pub struct MediaSettings {
 // 3. SYSTEM PILLAR (Frames 36-39)
 // ============================================================================
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct SystemNetworkSettings {
-    /// Network cache size in milliseconds (e.g. 1000ms)
-    pub network_caching_ms: u32,
-    /// Optional HTTP/SOCKS proxy
-    pub proxy_url: Option<String>,
-    /// Stream read buffer in KB
-    pub buffer_size_kb: u32,
-    /// User Agent string for web streams
-    pub user_agent: String,
-}
-
-impl Default for SystemNetworkSettings {
-    fn default() -> Self {
-        Self {
-            network_caching_ms: 1000,
-            proxy_url: None,
-            buffer_size_kb: 2048,
-            user_agent: "Ondrane/2.0".to_string(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub enum GpuBackend {
-    Auto,
-    Vaapi,
-    Vdpau,
-    Cuda,
-    Direct3D11,
-    Metal,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub enum SkipLoopFilter {
-    None,
-    NonRef,
-    Bidir,
-    NonKey,
-    All,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct SystemPerformanceSettings {
-    pub gpu_backend: GpuBackend,
-    /// Number of decoding threads (0 = auto)
-    pub decoding_threads: u32,
-    /// Drop delayed frames during heavy CPU loads
-    pub drop_late_frames: bool,
-    /// Skip H.264/HEVC in-loop deblocking filter
-    pub skip_loop_filter: SkipLoopFilter,
-}
-
-impl Default for SystemPerformanceSettings {
-    fn default() -> Self {
-        Self {
-            gpu_backend: GpuBackend::Auto,
-            decoding_threads: 0,
-            drop_late_frames: true,
-            skip_loop_filter: SkipLoopFilter::None,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum SnapshotFormat {
     Png,
@@ -661,8 +577,6 @@ pub enum SnapshotFormat {
 pub struct SystemRecordingSettings {
     pub snapshot_dir: PathBuf,
     pub snapshot_format: SnapshotFormat,
-    pub recording_dir: PathBuf,
-    pub recording_container: String,
 }
 
 impl Default for SystemRecordingSettings {
@@ -672,32 +586,9 @@ impl Default for SystemRecordingSettings {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."));
         let pictures = home.join("Pictures");
-        let videos = home.join("Videos");
         Self {
-            snapshot_dir: if pictures.exists() {
-                pictures
-            } else {
-                home.clone()
-            },
+            snapshot_dir: if pictures.exists() { pictures } else { home },
             snapshot_format: SnapshotFormat::Png,
-            recording_dir: if videos.exists() { videos } else { home },
-            recording_container: "mp4".to_string(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct SystemExtensionsSettings {
-    pub lua_enabled: bool,
-    pub enabled_extensions: Vec<String>,
-}
-
-impl Default for SystemExtensionsSettings {
-    fn default() -> Self {
-        Self {
-            lua_enabled: true,
-            enabled_extensions: Vec::new(),
         }
     }
 }
@@ -705,10 +596,7 @@ impl Default for SystemExtensionsSettings {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct SystemSettings {
-    pub network: SystemNetworkSettings,
-    pub performance: SystemPerformanceSettings,
     pub recording: SystemRecordingSettings,
-    pub extensions: SystemExtensionsSettings,
 }
 
 // ============================================================================
@@ -722,7 +610,7 @@ pub struct OndraneSettings {
     pub media: MediaSettings,
     pub system: SystemSettings,
     /// Values of the remaining Figma settings rows, keyed like the rows
-    /// themselves; defaults and libVLC mappings live in `crate::options`.
+    /// themselves; defaults live in `crate::options`.
     pub extra: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
@@ -870,9 +758,14 @@ mod tests {
         assert_eq!(s.media.subtitles.encoding, "UTF-8");
 
         // System pillar
-        assert_eq!(s.system.network.network_caching_ms, 1000);
-        assert_eq!(s.system.performance.gpu_backend, GpuBackend::Auto);
-        assert!(s.system.extensions.lua_enabled);
+        assert_eq!(s.system.recording.snapshot_format, SnapshotFormat::Png);
+
+        // settings of older versions still load
+        let old = r#"{"app":{"global":{"language":"fr","save_log":true}},"system":{"network":{"network_caching_ms":300},"extensions":{"lua_enabled":true}}}"#;
+        assert_eq!(
+            OndraneSettings::from_json(old).unwrap().app.global.language,
+            "fr"
+        );
     }
 
     #[test]

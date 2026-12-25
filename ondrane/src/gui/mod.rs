@@ -1,4 +1,4 @@
-//! Controller binding the Slint UI (ui/*.slint) to libVLC, the media library
+//! Controller binding the Slint UI (ui/*.slint) to the engine, the media library
 //! and the settings. All UI state lives in the `AppState` global; every user
 //! action arrives through a handful of generic callbacks and is dispatched by
 //! [`Controller::command`].
@@ -15,7 +15,7 @@ use slint::{
 };
 
 use crate::customization::{Profile, Tool, ToolbarConfig};
-use crate::engine::{PlaybackState, VlcEngine, VlcPlayer};
+use crate::engine::{MediaEngine, MediaPlayer, PlaybackState};
 use crate::i18n::{tr, tr_fmt};
 use crate::library::{self, LibraryStore, MediaKind, SortKey};
 use crate::pickers;
@@ -226,23 +226,22 @@ pub struct State {
 
 pub struct Controller {
     window: slint::Weak<MainWindow>,
-    /// libVLC path, kept to restart the engine with new instance options.
     /// Set once the background engine load has finished.
-    engine: RefCell<Option<VlcEngine>>,
-    /// libVLC is loaded off the UI thread so the window shows immediately;
+    engine: RefCell<Option<MediaEngine>>,
+    /// The engine is loaded off the UI thread so the window shows immediately;
     /// the result arrives here and is picked up by the UI timer.
     engine_rx: RefCell<Option<EngineReceiver>>,
     /// Files / subtitle given on the command line, opened once the engine is up.
     startup_media: RefCell<Option<(Vec<String>, Option<String>)>>,
-    player: RefCell<Option<Rc<VlcPlayer>>>,
+    player: RefCell<Option<Rc<MediaPlayer>>>,
     st: RefCell<State>,
     items: Rc<VecModel<MediaItem>>,
     posters: std::cell::OnceCell<PosterWorker>,
     x: RefCell<extras::Extras>,
 }
 
-/// Result of the background libVLC load: its path and the initialised engine.
-pub type EngineReceiver = std::sync::mpsc::Receiver<Option<VlcEngine>>;
+/// Result of the background engine load.
+pub type EngineReceiver = std::sync::mpsc::Receiver<Option<MediaEngine>>;
 
 thread_local! {
     static APP: RefCell<Option<Rc<Controller>>> = const { RefCell::new(None) };
@@ -293,8 +292,8 @@ impl Controller {
         }
     }
 
-    /// The current libVLC player (None without libVLC).
-    pub fn player(&self) -> Option<Rc<VlcPlayer>> {
+    /// The current player (None until the engine is ready).
+    pub fn player(&self) -> Option<Rc<MediaPlayer>> {
         self.player.borrow().clone()
     }
 
@@ -352,10 +351,7 @@ impl Controller {
     fn media_options(&self, target: &str) -> Vec<String> {
         let st = self.st.borrow();
         let s = &st.settings;
-        let mut o = crate::options::media_options(s, library::is_url(target));
-        if target.starts_with("fd://") {
-            o.extend([":demux=avformat".into(), ":file-caching=100".into()]);
-        }
+        let mut o = crate::options::media_options(s);
         let resume =
             s.app.privacy.remember_position && s.media.playback.resume_mode != ResumeMode::Never;
         if resume {
@@ -367,30 +363,6 @@ impl Controller {
     }
 
     pub fn play_index(self: &Rc<Self>, idx: usize) {
-        #[cfg(target_os = "linux")]
-        {
-            let mut x = self.x.borrow_mut();
-            x.capture_generation = x.capture_generation.wrapping_add(1);
-            let target = self.st.borrow().queue.get(idx).cloned();
-            if let Some(capture) = x.screen_capture.as_mut() {
-                if Some(capture.mrl()) != target {
-                    x.screen_capture = None;
-                } else {
-                    if let Some(p) = self.player() {
-                        p.stop();
-                    }
-                    match capture.restart() {
-                        Ok(mrl) => self.st.borrow_mut().queue[idx] = mrl,
-                        Err(e) => {
-                            x.screen_capture = None;
-                            drop(x);
-                            self.show_error(&tr("Screen capture"), &e);
-                            return;
-                        }
-                    }
-                }
-            }
-        }
         self.save_progress();
         let Some(target) = self.st.borrow().queue.get(idx).cloned() else {
             return;
@@ -407,11 +379,11 @@ impl Controller {
         let audio = kind == MediaKind::Audio;
         let mut options = self.media_options(&target);
         let restart = self.x.borrow_mut().start_override.take();
-        if let Some((time, _)) = restart.filter(|_| !target.starts_with("fd://")) {
+        if let Some((time, _)) = restart {
             options.retain(|o| !o.starts_with(":start-time"));
             options.push(format!(":start-time={:.3}", time as f64 / 1000.0));
         }
-        options.extend(self.session_options(&target));
+        options.extend(self.cast_option());
         let resumed = restart.is_none() && options.iter().any(|o| o.starts_with(":start-time"));
         {
             let mut st = self.st.borrow_mut();
@@ -428,7 +400,6 @@ impl Controller {
             self.playback_unavailable();
             return;
         };
-        p.set_renderer(self.x.borrow().cast_target.as_deref());
         if p.open_with_options(&target, &options).is_err() {
             {
                 let mut st = self.st.borrow_mut();
@@ -456,7 +427,6 @@ impl Controller {
         }
         self.apply_audio_effects();
         self.apply_picture();
-        self.apply_deinterlace();
         let name = library::display_name(&target);
         let folder = if is_url {
             tr("Network")
@@ -694,12 +664,6 @@ impl Controller {
     }
 
     pub fn stop(&self) {
-        #[cfg(target_os = "linux")]
-        {
-            let mut x = self.x.borrow_mut();
-            x.capture_generation = x.capture_generation.wrapping_add(1);
-            x.screen_capture = None;
-        }
         self.save_progress();
         if let Some(p) = self.player() {
             p.stop();
@@ -908,6 +872,7 @@ impl Controller {
             // flat, 0 dB preamp
             p.set_equalizer_bands(&[0.5; 10], 0.0);
         }
+        p.set_effects(crate::options::effects(&st.settings));
     }
 
     pub fn apply_picture(&self) {
@@ -1048,17 +1013,6 @@ impl Controller {
 
     // --------------------------------------------------------- polling
     fn tick(self: &Rc<Self>) {
-        #[cfg(target_os = "linux")]
-        if self
-            .x
-            .borrow_mut()
-            .screen_capture
-            .as_mut()
-            .is_some_and(|c| c.has_exited())
-        {
-            self.stop();
-            self.toast(tr("Screen sharing ended"));
-        }
         self.poll_engine_load();
         let w = self.ui();
         let a = w.global::<AppState>();
@@ -1093,7 +1047,6 @@ impl Controller {
 
         self.run_pending_apply();
         self.poll_player_events();
-        self.poll_convert();
         let playing_now = self
             .player()
             .map(|p| p.state() == PlaybackState::Playing)
@@ -1170,7 +1123,7 @@ impl Controller {
                     len,
                 );
             }
-            // libVLC falls back to the file name when there is no title tag.
+            // the title is the file name when there is no title tag
             let file_name = self
                 .st
                 .borrow()
@@ -1884,9 +1837,6 @@ impl Controller {
         a.set_toolbar(model(bar));
         a.set_tool_palette(model(palette));
         a.set_cast_name(ss(self.cast_name().unwrap_or_default()));
-        let x = self.x.borrow();
-        a.set_recording(x.recording.is_some());
-        a.set_streaming_url(ss(x.streaming.clone().unwrap_or_default()));
     }
 
     fn refresh_shortcuts(&self) {
@@ -2082,19 +2032,14 @@ impl Controller {
             }
             Command(c) => self.command(&c),
             Language => self.apply_language(),
-            Engine => {
-                crate::addons::apply_master_switch(
-                    self.st.borrow().settings.system.extensions.lua_enabled,
-                );
-                self.schedule_apply(crate::options::Apply::Engine);
-            }
+            Engine => self.schedule_apply(crate::options::Apply::Engine),
+            Reopen => self.schedule_apply(crate::options::Apply::Media),
             Window => self.apply_window_prefs(),
             Opt(key) => {
                 use crate::options::Apply;
                 match crate::options::find(key).map(|o| o.apply) {
-                    Some(Apply::Engine) => self.schedule_apply(Apply::Engine),
-                    Some(Apply::Media) => self.schedule_apply(Apply::Media),
-                    _ => self.app_option_changed(key),
+                    None | Some(Apply::App) => self.app_option_changed(key),
+                    Some(apply) => self.schedule_apply(apply),
                 }
             }
         }
@@ -2286,7 +2231,7 @@ impl Controller {
                 if a.get_menu_open() {
                     a.set_menu_open(false);
                 } else if a.get_dialog() == 8 {
-                    self.answer_vlc_dialog(0);
+                    self.close_error();
                 } else if a.get_dialog() != 0 && a.get_dialog() != 6 {
                     a.set_dialog(0);
                 } else if a.get_settings_open() {
@@ -2523,65 +2468,13 @@ impl Controller {
             "about" => a.set_dialog(7),
             "open-repo" => crate::system::open_url(crate::system::REPO_URL),
             "check-updates-now" => self.check_updates_manual(),
-            "open-disc" => self.open_disc_dialog(),
-            "disc-play" => self.play_disc(),
-            "open-capture" => self.open_capture_dialog(),
-            "capture-play" => self.play_capture(),
-            "convert" => self.open_convert_dialog(Vec::new()),
-            "convert-add" => background(pickers::pick_media_files, |c, files| {
-                let w = c.ui();
-                let f = w.global::<Forms>();
-                let mut cur: Vec<SharedString> = f.get_convert_files().iter().collect();
-                cur.extend(files.iter().map(|p| ss(p.to_string_lossy())));
-                f.set_convert_files(model(cur));
-            }),
-            "convert-dest" => background(
-                || pickers::pick_folder("Destination"),
-                |c, dir| {
-                    if let Some(d) = dir {
-                        c.ui()
-                            .global::<Forms>()
-                            .set_convert_dest(ss(library::tilde(&d)));
-                    }
-                },
-            ),
-            "convert-start" => self.start_convert(),
-            "convert-clear" => {
-                self.x.borrow_mut().convert.retain(|j| !j.done);
-                self.open_convert_dialog(Vec::new());
-            }
-            "record" => self.toggle_recording(),
-            "stream-dialog" => self.open_stream_dialog(),
-            "stream-toggle" => self.toggle_streaming(),
             "cast-menu" => {
                 self.scan_lan_casts();
                 let size = w.window().size().to_logical(w.window().scale_factor());
                 self.show_menu("cast", size.width - 300.0, size.height - 120.0);
             }
             "cast" => self.cast_to(arg),
-            "vlc-dialog" => self.answer_vlc_dialog(arg.parse().unwrap_or(0)),
-            "rescan-plugins" => {
-                self.x.borrow_mut().reset_plugins = true;
-                self.restart_engine();
-            }
-            "addon-install" => background(pickers::pick_lua, |c, file| {
-                if let Some(f) = file {
-                    match crate::addons::install(&f) {
-                        Ok(_) => {
-                            c.toast(tr("Add-on installed"));
-                            c.restart_engine();
-                        }
-                        Err(e) => c.show_error(&tr("Add-ons"), &e.to_string()),
-                    }
-                    c.refresh_settings();
-                }
-            }),
-            "addon-folder" => {
-                let dir = crate::addons::user_dir();
-                let _ = std::fs::create_dir_all(&dir);
-                pickers::reveal(&dir);
-            }
-            "addon-toggle" | "addon-remove" => self.addon_command(head, arg),
+            "close-error" => self.close_error(),
             "quit" => {
                 self.shutdown();
                 let _ = slint::quit_event_loop();
@@ -3013,11 +2906,6 @@ impl Controller {
     fn shutdown(&self) {
         {
             let mut x = self.x.borrow_mut();
-            #[cfg(target_os = "linux")]
-            {
-                x.capture_generation = x.capture_generation.wrapping_add(1);
-                x.screen_capture = None;
-            }
             x.services = None;
         }
         self.save_progress();
@@ -3048,18 +2936,6 @@ impl Controller {
 
 /// History is on and the item does not match "Never remember items matching".
 fn remembers(s: &OndraneSettings, target: &str) -> bool {
-    if [
-        "fd://",
-        "v4l2://",
-        "screen://",
-        "dshow://",
-        "avfoundation://",
-    ]
-    .iter()
-    .any(|s| target.starts_with(s))
-    {
-        return false;
-    }
     if !s.app.privacy.remember_history {
         return false;
     }
@@ -3827,13 +3703,10 @@ impl Controller {
     fn handle_setting_text(self: &Rc<Self>, key: &str, v: &str) {
         if let Some(base) = key.strip_suffix(".browse") {
             let base = base.to_string();
-            let file = base == "ui.skin-file" || base == "log.file";
-            let save = base == "log.file";
+            let file = base == "ui.skin-file";
             background(
                 move || {
-                    if save {
-                        pickers::pick_save("Log file", "ondrane.log")
-                    } else if file {
+                    if file {
                         pickers::pick_any_file("Choose a file")
                     } else {
                         pickers::pick_folder("Choose a folder")

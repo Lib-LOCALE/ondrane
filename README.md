@@ -35,10 +35,10 @@ Stock VLC delegates almost everything (UI, dialogs, discovery, skins, preference
 
 | Capability | Stock VLC (Qt) | Ondrane (Rust + Slint) |
 | --- | --- | --- |
-| **Media engine** | C libVLC + plugin scan | **Pure-Rust engine**: MP4/MOV, MKV/WebM, MPEG-TS, AVI, Ogg; H.264, HEVC (10-bit), AV1, VP8/VP9, MPEG-2; AAC, AC-3/E-AC-3, Opus, Vorbis, MP3, FLAC. Audio-clocked A/V sync, 10-band equalizer, track languages, SRT/VTT/ASS subtitles, HTTP(S) streams (pure-Rust TLS), HLS playlists (live and on demand, MPEG-TS segments) and web radios (MP3, AAC, M3U/PLS), H.264 decoding on the graphics card on Windows (Media Foundation, HEVC when the HEVC Video Extensions are installed) |
+| **Media engine** | C libVLC + plugin scan | **Pure-Rust engine**: MP4/MOV, MKV/WebM, MPEG-TS, AVI, Ogg; H.264, HEVC (10-bit), AV1, VP8/VP9, MPEG-2; AAC, AC-3/E-AC-3, Opus, Vorbis, MP3, FLAC. Audio-clocked A/V sync, 10-band equalizer, track languages, SRT/VTT/ASS subtitles, HTTP(S) streams (pure-Rust TLS), HLS playlists (live and on demand, MPEG-TS or fragmented MP4 segments, sound in the same or a separate playlist) and web radios (MP3, AAC, M3U/PLS), H.264 decoding on the graphics card on Windows (Media Foundation, HEVC when the HEVC Video Extensions are installed) |
 | **UI stack** | Qt widgets / legacy skin bitmap engine | **Declarative GPU-rendered Slint UI** with 6 built-in themes (**Catppuccin**, **Dracula**, **Nord**, **Gruvbox**, **Tokyo Night**, **Rosé Pine**) + custom JSON skins |
 | **Windows dialogs & registry** | Qt file dialogs / heavy wrappers | **Direct Win32 FFI** (`GetOpenFileNameW`, `GetSaveFileNameW`, `SHBrowseForFolderW`, `RegGetValueW`, `SetDllDirectoryW`, `ShellExecuteW`, `SetThreadExecutionState`) — zero PowerShell, zero flashing console windows |
-| **Linux integration** | Partial Qt abstraction | **Native Wayland XDG Portals** (FileChooser, ScreenCast + PipeWire, Inhibit), StatusNotifier tray & D-Bus inhibit |
+| **Linux integration** | Partial Qt abstraction | **Native Wayland XDG Portals** (FileChooser, Inhibit), StatusNotifier tray & D-Bus inhibit |
 | **Seekbar preview & posters** | None out of the box | **SHA-1 keyed sprite-sheet cache & background poster worker** with frame-sequence sync |
 | **Music waveform** | Flat progress slider | **Pure-Rust acoustic RMS waveform** (direct RIFF/WAVE PCM/float parsing) + smooth deterministic fallback for streams |
 | **Playlists** | C module pipeline | **Pure-Rust parser** with BOM handling, `file://` decoding, and auto-detection for **M3U / M3U8 / PLS / XSPF** |
@@ -66,7 +66,7 @@ Download packages and checksums from [**Releases**](https://github.com/Lib-LOCAL
 ## Features & Showcase
 
 - **Unified Library & Player** — Switch seamlessly between Home (*Continue Watching*, *Listen Again*, *Frequently Visited Folders*), Videos, Music, Network Streams, Playlists (`.m3u`, `.m3u8`, `.pls`, `.xspf`), and Recent History.
-- **Audio & Video Precision** — 10-band equalizer with presets, replay gain, spatial/stereo widening, pitch shift, hardware decoding toggle, video color adjustments, crop/zoom/aspect ratio, snapshots with instant preview, HTTP(S) streaming read with range requests (big Matroska files are streamed without a full index), HLS live and on-demand playlists and endless web radio streams.
+- **Audio & Video Precision** — 10-band equalizer with presets, replay gain, loudness normalization, night mode, compressor, stereo widening, hardware decoding toggle, video color adjustments, crop/zoom/aspect ratio, snapshots with instant preview, HTTP(S) streaming read with range requests (big Matroska files are streamed without a full index), HLS live and on-demand playlists and endless web radio streams.
 - **Batch Subtitle Matcher** — Match external `.srt` / `.ass` / `.vtt` subtitle files to whole episode folders in one click.
 - **Bilingual UI** — Complete English & French translations bundled directly into the binary.
 - **Original Identity & Showcase** — Vector graphics, UI plates and motion assets crafted with **VectorCraft**, **PhotoCraft**, **EffectCraft**, and **SoundCraft** ([brand details](assets/branding/BRIEF.md)).
@@ -155,7 +155,7 @@ ondrane --diag                          # Check the engine, audio devices, setti
 SLINT_BACKEND=winit-software ondrane    # Software fallback when GPU acceleration is unavailable
 ```
 
-See [packaging/BUILD.md](packaging/BUILD.md) for Windows NSIS installer generation (`cargo xtask windows-installer`), Linux packaging, and [docs/VALIDATION.md](docs/VALIDATION.md) for CI test coverage and known engine constraints (e.g. embedded video RGBA CPU buffer vs. separate-window hardware decoding).
+See [packaging/BUILD.md](packaging/BUILD.md) for Windows NSIS installer generation (`cargo xtask windows-installer`), Linux packaging, and [docs/VALIDATION.md](docs/VALIDATION.md) for CI test coverage and known engine constraints.
 
 ---
 

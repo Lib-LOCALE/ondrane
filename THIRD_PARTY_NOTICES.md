@@ -58,7 +58,7 @@ No affiliation with the theme authors is claimed. Some text colours are adapted 
 
 **Media engine.** Demuxing and decoding use the FilmCraft crates (`filmcraft-codecs`, `filmcraft-matroska`, `filmcraft-h264`, `filmcraft-hevc`, `filmcraft-av1`, `filmcraft-ac3`… — MIT OR Apache-2.0), some audio formats go through Symphonia (MPL-2.0, used unmodified from crates.io: its source is available there and in the Flatpak source archive), audio output uses `cpal` (Apache-2.0) and, on Linux, the pure-Rust `pulseaudio` protocol client (MIT). They are compiled into the executable like every other Rust dependency; their licence texts are collected by `cargo xtask licenses`. HTTP(S) streams use `ureq` (MIT OR Apache-2.0) with `rustls` (Apache-2.0 OR ISC OR MIT), the pure-Rust `rustls-rustcrypto` provider (MIT OR Apache-2.0) and the Mozilla root certificates from `webpki-roots` (CDLA-Permissive-2.0): no OpenSSL. No libVLC, FFmpeg or other native codec library is loaded or bundled, in any package. Patent rules on some codecs (H.264, HEVC, AC-3) vary by country; distributing a player that decodes them is your responsibility where such rules apply.
 
-Wayland screen/window capture invokes separately installed GStreamer/PipeWire components. Update checks use the system `curl`. These programs are not embedded in Ondrane packages. Native system libraries and vendor SDKs used by a platform remain subject to their own terms.
+Update checks use the system `curl`. This program is not embedded in Ondrane packages. Native system libraries and vendor SDKs used by a platform remain subject to their own terms.
 
 ## Original branding
 

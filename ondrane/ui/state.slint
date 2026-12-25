@@ -76,56 +76,6 @@ export struct ToolItem {
     active: bool,
 }
 
-export struct ConvertRow {
-    name: string,
-    dest: string,
-    progress: float,
-    status: string,
-}
-
-// Forms of the "Open Disc", "Open Capture Device", "Convert" and "Stream Out" dialogs.
-export global Forms {
-    // disc: 0 DVD, 1 Blu-ray, 2 Audio CD, 3 VCD
-    in-out property <int> disc-type: 0;
-    in-out property <[string]> disc-devices: [];
-    in-out property <string> disc-device;
-    in-out property <bool> disc-no-menus: false;
-    in-out property <int> disc-title: 0;
-    in-out property <int> disc-chapter: 0;
-    // capture: 0 camera, 1 screen
-    in-out property <int> capture-mode: 0;
-    in-out property <[string]> capture-devices: [];
-    in-out property <int> capture-device: 0;
-    in-out property <bool> capture-audio: true;
-    in-out property <float> capture-fps: 30;
-    // convert
-    in-out property <[string]> convert-files: [];
-    in-out property <[string]> convert-profiles: [];
-    in-out property <int> convert-profile: 0;
-    in-out property <string> convert-dest;
-    in-out property <[ConvertRow]> convert-jobs: [];
-    // stream out
-    in-out property <int> stream-port: 8090;
-    in-out property <string> stream-source;
-    in-out property <string> stream-url;
-}
-
-// A libVLC dialog (kind 0 error, 1 login, 2 question, 3 progress).
-export global VlcDialog {
-    in-out property <int> kind;
-    in-out property <string> title;
-    in-out property <string> text;
-    in-out property <string> username;
-    in-out property <string> password;
-    in-out property <bool> ask-store;
-    in-out property <bool> store;
-    in-out property <string> cancel;
-    in-out property <string> action1;
-    in-out property <string> action2;
-    in-out property <bool> critical;
-    in-out property <float> progress;
-}
-
 export global AppState {
     // ---- shell ----
     in-out property <int> view: 0;               // 0 player, 1 library
@@ -137,15 +87,12 @@ export global AppState {
     in-out property <string> window-title: "Ondrane";
     in-out property <string> folder-label: "Videos";
     in-out property <bool> engine-ok: true;
-    in-out property <string> about-version: "v26.12.04";
+    in-out property <string> about-version: "v26.12.05";
     in-out property <string> about-engine: "";
     in-out property <bool> drop-hover: false;
-    in-out property <bool> recording: false;           // REC badge
-    in-out property <string> streaming-url: "";        // stream-out badge
-    in-out property <string> cast-name: "";            // casting badge          // files dragged over the window
+    in-out property <string> cast-name: "";            // casting badge
     in-out property <bool> native-decorations: false;  // "Show window decorations"
     in-out property <bool> fs-controls: true;          // "Show controls in fullscreen"
-    in-out property <bool> visualizer: false;          // audio visualization uses the video canvas
     // video framing: "Scale video to the window", "Zoom", "Position in the window"
     in-out property <bool> video-scale: true;
     in-out property <int> video-zoom: 0;               // 0 fit, 1 fill, 2 1:4, 3 1:2, 4 1:1, 5 2:1
@@ -226,8 +173,10 @@ export global AppState {
 
     // ---- dialogs ----
     // 0 none, 1 network, 2 new playlist, 3 shortcuts, 4 subtitles, 5 customize, 6 onboarding,
-    // 7 about, 8 libVLC dialog, 9 disc, 10 capture, 11 convert, 12 stream out
+    // 7 about, 8 error
     in-out property <int> dialog: 0;
+    in-out property <string> error-title: "";
+    in-out property <string> error-text: "";
     in-out property <int> onboarding-step: 0;
     in-out property <string> onboarding-folder: "~/Videos";
     in-out property <[ShortcutRow]> shortcuts: [];

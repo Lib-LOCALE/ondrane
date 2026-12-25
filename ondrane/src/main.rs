@@ -32,7 +32,7 @@ fn attach_console() {}
 
 use ondrane::{
     customization::{Profile, Tool, ToolbarConfig},
-    engine::VlcEngine,
+    engine::MediaEngine,
     settings::OndraneSettings,
     tokens::{dark, light, ThemeMode, ThemePalette},
 };
@@ -78,7 +78,7 @@ fn run_diagnostics() -> bool {
         env::consts::OS,
         env::consts::ARCH
     );
-    match VlcEngine::load().and_then(|e| e.create_player().map(|p| (e, p))) {
+    match MediaEngine::load().and_then(|e| e.create_player().map(|p| (e, p))) {
         Ok((engine, player)) => {
             playback_ok = true;
             println!("  ✓ {}", engine.version());
@@ -142,10 +142,8 @@ fn run_diagnostics() -> bool {
         settings.media.audio.max_volume
     );
     println!(
-        "  ✓ System Pillar: Caching={}ms, GPU={:?}, Threads={}",
-        settings.system.network.network_caching_ms,
-        settings.system.performance.gpu_backend,
-        settings.system.performance.decoding_threads
+        "  ✓ System Pillar: Snapshots={}",
+        settings.system.recording.snapshot_dir.display()
     );
     println!(
         "  ✓ Config Path:   {}",
@@ -171,8 +169,8 @@ fn run_diagnostics() -> bool {
 }
 
 /// Start the pure-Rust playback engine.
-fn load_engine() -> Option<VlcEngine> {
-    match VlcEngine::load() {
+fn load_engine() -> Option<MediaEngine> {
+    match MediaEngine::load() {
         Ok(eng) => Some(eng),
         Err(e) => {
             eprintln!("Playback engine error: {e}");
@@ -347,7 +345,6 @@ fn main() {
         }
     }
 
-    ondrane::addons::apply_master_switch(settings.system.extensions.lua_enabled);
     let engine = if cli_mode { load_engine() } else { None };
     // The engine starts in the background so the window appears at once.
     let (engine_tx, engine_rx) = std::sync::mpsc::channel();

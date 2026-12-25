@@ -51,23 +51,43 @@ fn agent_with(body: Option<Duration>, per_read: Option<Duration>) -> ureq::Agent
 /// The whole body of `url` (a playlist, a stream segment), with its content
 /// type. Retried a few times.
 pub(super) fn get(url: &str, limit: u64) -> io::Result<(String, Vec<u8>)> {
+    get_part(url, None, limit)
+}
+
+/// Like [`get`], or only `part` (offset, length) of the body.
+pub(super) fn get_part(
+    url: &str,
+    part: Option<(u64, u64)>,
+    limit: u64,
+) -> io::Result<(String, Vec<u8>)> {
     let agent = agent();
     let mut tries = 0;
     loop {
         tries += 1;
         let r = (|| {
-            let resp = agent.get(url).call().map_err(io::Error::other)?;
+            let mut req = agent.get(url);
+            if let Some((at, len)) = part {
+                let last = at.saturating_add(len).saturating_sub(1);
+                req = req.header("Range", &format!("bytes={at}-{last}"));
+            }
+            let resp = req.call().map_err(io::Error::other)?;
             let status = resp.status().as_u16();
-            if status != 200 {
+            if status != 200 && !(status == 206 && part.is_some()) {
                 return Err(io::Error::other(format!("HTTP {status}")));
             }
             let ctype = content_type(resp.headers());
-            let mut body = Vec::new();
-            resp.into_body()
-                .into_reader()
-                .take(limit)
-                .read_to_end(&mut body)?;
-            Ok((ctype, body))
+            let mut body = resp.into_body().into_reader();
+            let mut limit = limit;
+            if let Some((at, len)) = part {
+                limit = limit.min(len);
+                if status == 200 {
+                    // the server ignored the range: skip to it
+                    io::copy(&mut body.by_ref().take(at), &mut io::sink())?;
+                }
+            }
+            let mut out = Vec::new();
+            body.take(limit).read_to_end(&mut out)?;
+            Ok((ctype, out))
         })();
         match r {
             Err(_) if tries < 3 => std::thread::sleep(Duration::from_millis(300 * tries)),

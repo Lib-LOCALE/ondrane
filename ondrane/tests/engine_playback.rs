@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ondrane::{PlaybackState, VlcEngine};
+use ondrane::{MediaEngine, PlaybackState};
 
 fn media(name: &str) -> Option<String> {
     let dir = std::env::var_os("ONDRANE_TEST_MEDIA")?;
@@ -103,7 +103,7 @@ fn serve_counted(path: PathBuf, sent: Arc<AtomicU64>) -> String {
 }
 
 fn full_playback(file: &str) {
-    let engine = VlcEngine::load().unwrap();
+    let engine = MediaEngine::load().unwrap();
     let p = engine.create_player().unwrap();
     let frames = Arc::new(AtomicU64::new(0));
     let f2 = frames.clone();
@@ -207,7 +207,10 @@ fn external_subtitles_and_snapshot() {
         eprintln!("ONDRANE_TEST_MEDIA not set: skipped");
         return;
     };
-    let p = VlcEngine::load_headless().unwrap().create_player().unwrap();
+    let p = MediaEngine::load_headless()
+        .unwrap()
+        .create_player()
+        .unwrap();
     p.open_with_options(&file, &[":start-paused".into(), ":start-time=1.0".into()])
         .unwrap();
     assert!(
@@ -237,7 +240,10 @@ fn long_file_over_http_reads_little() {
     };
     let sent = Arc::new(AtomicU64::new(0));
     let url = serve_counted(PathBuf::from(file), sent.clone());
-    let p = VlcEngine::load_headless().unwrap().create_player().unwrap();
+    let p = MediaEngine::load_headless()
+        .unwrap()
+        .create_player()
+        .unwrap();
     let frames = Arc::new(AtomicU64::new(0));
     let f2 = frames.clone();
     p.set_video_callback(move |_, _, _| {

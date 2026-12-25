@@ -4,7 +4,6 @@
 //! design system, 3-pillar settings architecture, customizable control bar,
 //! and a pure-Rust media engine.
 
-pub mod addons;
 pub mod customization;
 pub mod engine;
 pub mod gui;
@@ -15,8 +14,6 @@ pub mod mdns;
 pub mod options;
 pub mod pickers;
 pub mod remote;
-#[cfg(target_os = "linux")]
-pub mod screencast;
 pub mod scrobbler;
 pub mod settings;
 pub mod subtitles;
@@ -26,7 +23,9 @@ pub mod thumbs;
 pub mod tokens;
 
 pub use customization::{Profile, Tool, ToolbarConfig};
-pub use engine::{EngineError, PlaybackState, TrackInfo, VideoBufferState, VlcEngine, VlcPlayer};
+pub use engine::{
+    EngineError, MediaEngine, MediaPlayer, PlaybackState, TrackInfo, VideoBufferState,
+};
 pub use gui::GuiApp;
 pub use settings::OndraneSettings;
 pub use thumbs::{PosterWorker, ThumbnailCache, ThumbnailMaker};
