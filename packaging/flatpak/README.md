@@ -17,7 +17,7 @@ The build downloads checksummed sources first, then compiles offline. Ondrane ne
 The output is `target/ondrane-<version>-<arch>.flatpak`. Install and run it with:
 
 ```sh
-flatpak install --user ./target/ondrane-26.12.5-x86_64.flatpak
+flatpak install --user ./target/ondrane-26.12.6-x86_64.flatpak
 flatpak run io.github.lib_locale.ondrane
 ```
 

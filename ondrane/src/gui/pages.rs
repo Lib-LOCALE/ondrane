@@ -605,6 +605,11 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
                         "Open {} on a phone or computer of the same network.",
                         &[url],
                     )));
+                    r.push(info_owned(format!(
+                        "{}: {}",
+                        tr("Password (user: vlc)"),
+                        s.os("remote.password")
+                    )));
                 }
             }
         }

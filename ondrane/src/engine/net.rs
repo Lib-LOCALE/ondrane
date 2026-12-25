@@ -26,6 +26,19 @@ fn agent() -> ureq::Agent {
     agent_with(Some(Duration::from_secs(30)), None)
 }
 
+/// One small text exchange: a GET, or a POST of a form. `None` on any failure.
+pub fn request(url: &str, form: Option<&str>) -> Option<String> {
+    let agent = agent();
+    let resp = match form {
+        Some(body) => agent
+            .post(url)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .send(body),
+        None => agent.get(url).call(),
+    };
+    resp.ok()?.into_body().read_to_string().ok()
+}
+
 /// An agent for endless bodies (radio streams): no limit on the whole body,
 /// only on each read.
 pub(super) fn stream_agent() -> ureq::Agent {

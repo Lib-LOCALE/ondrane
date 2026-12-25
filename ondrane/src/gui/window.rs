@@ -345,6 +345,18 @@ impl Controller {
     // ------------------------------------------------------------ remote
 
     pub(super) fn apply_remote(&self) {
+        // Never open to the whole network: an empty password gets a random one.
+        let open = {
+            let s = &self.st.borrow().settings;
+            s.ob("remote.web") && s.os("remote.password").trim().is_empty()
+        };
+        if open {
+            self.st
+                .borrow_mut()
+                .settings
+                .set_extra("remote.password", crate::remote::random_password());
+            self.save_settings();
+        }
         let (on, port, pw) = {
             let s = &self.st.borrow().settings;
             (
@@ -409,13 +421,8 @@ impl Controller {
         } else {
             url
         };
-        self.services().scrobbler = (on && !user.is_empty()).then(|| {
-            Scrobbler::start(
-                format!("http://{}", url.trim_start_matches("http://")),
-                user,
-                pass,
-            )
-        });
+        self.services().scrobbler =
+            (on && !user.is_empty()).then(|| Scrobbler::start(url, user, pass));
     }
 
     /// Called once the tags of an audio track are known.

@@ -28,11 +28,12 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-latest]
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: stable
           components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           cache-on-failure: true
       - name: Linux build dependencies
@@ -98,7 +99,7 @@ jobs:
           ONDRANE_SMOKE_X11=1 dbus-run-session -- xvfb-run -a timeout 300 cargo test --workspace --locked gui::smoke::desktop_playback -- --ignored --nocapture
       - name: Desktop failure snapshots
         if: failure() && runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: desktop-failure-snapshots
           path: ${{ runner.temp }}/ondrane-captures
@@ -109,7 +110,7 @@ jobs:
           cargo run --release -p ondrane -- --version
       - name: Collect distribution notices
         run: cargo xtask licenses
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ondrane-${{ runner.os }}
           path: |
