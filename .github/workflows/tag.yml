@@ -1,0 +1,38 @@
+name: Tag
+# Une nouvelle version dans Cargo.toml, testée sur main, est étiquetée puis publiée toute seule.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: tag
+  cancel-in-progress: false
+jobs:
+  tag:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - name: Tag the version and start the release
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]] || { echo "Version invalide : $version"; exit 1; }
+          tag="v$version"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "$tag existe déjà, rien à publier."
+            exit 0
+          fi
+          git tag "$tag"
+          git push origin "$tag"
+          # Un tag poussé avec GITHUB_TOKEN ne déclenche pas release.yml : on le lance explicitement.
+          gh workflow run release.yml --ref main -f release_tag="$tag"
