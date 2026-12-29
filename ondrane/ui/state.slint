@@ -87,7 +87,7 @@ export global AppState {
     in-out property <string> window-title: "Ondrane";
     in-out property <string> folder-label: "Videos";
     in-out property <bool> engine-ok: true;
-    in-out property <string> about-version: "v26.12.05";
+    in-out property <string> about-version: "v26.12.8";
     in-out property <string> about-engine: "";
     in-out property <bool> drop-hover: false;
     in-out property <string> cast-name: "";            // casting badge
@@ -173,10 +173,13 @@ export global AppState {
 
     // ---- dialogs ----
     // 0 none, 1 network, 2 new playlist, 3 shortcuts, 4 subtitles, 5 customize, 6 onboarding,
-    // 7 about, 8 error
+    // 7 about, 8 error, 9 update
     in-out property <int> dialog: 0;
     in-out property <string> error-title: "";
     in-out property <string> error-text: "";
+    in-out property <string> update-version: "";
+    in-out property <string> update-status: "";
+    in-out property <bool> update-busy: false;
     in-out property <int> onboarding-step: 0;
     in-out property <string> onboarding-folder: "~/Videos";
     in-out property <[ShortcutRow]> shortcuts: [];

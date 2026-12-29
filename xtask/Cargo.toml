@@ -7,7 +7,7 @@ publish = false
 description = "Developer tasks for Ondrane: Figma asset extraction, install, packaging (cargo xtask <task>)"
 
 [dependencies]
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 flate2 = "1"
 ruzstd = "0.8"
 resvg = { version = "0.45", default-features = false }

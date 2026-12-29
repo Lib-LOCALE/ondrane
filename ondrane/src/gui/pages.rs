@@ -51,6 +51,7 @@ pub struct Ctx {
     pub audio_devices: Vec<(String, String)>,
     pub screens: Vec<String>,
     pub remote_url: Option<String>,
+    pub remote_fingerprint: Option<String>,
 }
 
 fn strings(v: &[&str]) -> ModelRc<SharedString> {
@@ -206,9 +207,14 @@ fn ocolor(s: &OndraneSettings, key: &str, label: &str) -> SettingRow {
 }
 
 fn opass(s: &OndraneSettings, key: &str, label: &str) -> SettingRow {
+    let value = if crate::secrets::is_secret_key(key) {
+        crate::secrets::get(key)
+    } else {
+        s.os(key)
+    };
     SettingRow {
         kind: 12,
-        ..text(key, label, &s.os(key), "")
+        ..text(key, label, &value, "")
     }
 }
 
@@ -598,18 +604,27 @@ pub fn page(n: i32, st: &State, advanced: bool, ctx: &Ctx) -> Vec<SettingRow> {
             r.push(header("Remotes"));
             r.push(ot(s, "remote.web", "Web remote control"));
             if s.ob("remote.web") {
+                r.push(toggle_info(
+                    "remote.lan",
+                    "Allow connections from the local network",
+                    s.ob("remote.lan"),
+                    "Off: this computer only. On: phones on the same local network over HTTPS.",
+                ));
                 r.push(otext(s, "remote.port", "Port", "8080"));
                 r.push(opass(s, "remote.password", "Password (user: vlc)"));
                 if let Some(url) = &ctx.remote_url {
                     r.push(info_owned(tr_fmt(
-                        "Open {} on a phone or computer of the same network.",
+                        "Open {} (HTTPS) on a phone or computer of the same network.",
                         &[url],
                     )));
                     r.push(info_owned(format!(
                         "{}: {}",
                         tr("Password (user: vlc)"),
-                        s.os("remote.password")
+                        crate::secrets::get("remote.password")
                     )));
+                }
+                if let Some(fp) = &ctx.remote_fingerprint {
+                    r.push(info_owned(format!("{}: {}", tr("Certificate SHA-256"), fp)));
                 }
             }
         }
@@ -1247,6 +1262,14 @@ fn set_opt(st: &mut State, key: &str, v: serde_json::Value) -> Effect {
     let Some(o) = opts::find(key) else {
         return Effect::Nothing;
     };
+    if crate::secrets::is_secret_key(key) {
+        let changed = crate::secrets::set(key, v.as_str().unwrap_or_default());
+        return if changed {
+            Effect::Opt(o.key)
+        } else {
+            Effect::Nothing
+        };
+    }
     if st.settings.extra.get(key) == Some(&v) {
         return Effect::Nothing;
     }
@@ -1468,6 +1491,9 @@ pub fn set_text(st: &mut State, key: &str, v: &str) -> Effect {
     match key {
         "app.reset" => {
             let keep_onboarding = s.app.global.onboarding_completed;
+            for k in crate::secrets::SECRET_KEYS {
+                crate::secrets::delete(k);
+            }
             *s = OndraneSettings::default();
             s.app.global.onboarding_completed = keep_onboarding;
             return Effect::Theme;

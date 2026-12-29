@@ -9,7 +9,7 @@ import { Icons, IconData } from "icons.slint";
 import { TitleBar, NavRail, SidePanel, VideoCanvas, ControlBar, SeekPreview } from "player.slint";
 import { LibrarySidebar, LibraryContent, MiniPlayer, QueuePanel } from "library.slint";
 import { SettingsModal, QuickPanel, EqState } from "settings.slint";
-import { NetworkDialog, NewPlaylistDialog, ShortcutsDialog, SubtitlesDialog, CustomizeDialog, OnboardingDialog, AboutDialog } from "dialogs.slint";
+import { NetworkDialog, NewPlaylistDialog, ShortcutsDialog, SubtitlesDialog, CustomizeDialog, OnboardingDialog, AboutDialog, UpdateDialog } from "dialogs.slint";
 import { MenuLayer } from "menus.slint";
 import { ErrorDialog, DropOverlay } from "extras.slint";
 
@@ -132,6 +132,8 @@ export component MainWindow inherits Window {
         dismiss => {
             if (AppState.dialog == 8) {
                 AppState.act("close-error");
+            } else if (AppState.dialog == 9 && AppState.update-busy) {
+                // Keep the dialog open while the update is being installed.
             } else if (AppState.dialog != 6) {
                 AppState.dialog = 0;
             }
@@ -176,6 +178,11 @@ export component MainWindow inherits Window {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: min(560px, root.width - 20px);
+        }
+        if AppState.dialog == 9: UpdateDialog {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(520px, root.width - 20px);
         }
     }
 

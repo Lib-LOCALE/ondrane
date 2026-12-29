@@ -1,7 +1,11 @@
 //! Desktop integration: keeping the screen awake during playback, desktop
 //! notifications, the system-tray icon and the update check.
 
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
+#[cfg(not(target_os = "windows"))]
+use std::process::Command;
+#[cfg(target_os = "linux")]
+use std::process::Stdio;
 
 /// The desktop session remains Wayland even when this window uses XWayland.
 pub fn is_wayland_session() -> bool {
@@ -345,9 +349,6 @@ pub use tray_impl::Tray;
 
 // ---------------------------------------------------------------- updates
 
-pub const RELEASES_API: &str = "https://api.github.com/repos/Lib-LOCALE/ondrane/releases/latest";
-pub const RELEASES_LIST_API: &str =
-    "https://api.github.com/repos/Lib-LOCALE/ondrane/releases?per_page=1";
 pub const REPO_URL: &str = "https://github.com/Lib-LOCALE/ondrane";
 pub const RELEASES_PAGE_URL: &str = "https://github.com/Lib-LOCALE/ondrane/releases";
 
@@ -367,55 +368,6 @@ fn version_tuple(v: &str) -> Vec<u64> {
 /// True when `latest` (a release tag) is newer than `current`.
 pub fn is_newer(latest: &str, current: &str) -> bool {
     version_tuple(latest) > version_tuple(current)
-}
-
-fn parse_tag_name(bytes: &[u8]) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-    let pick = |obj: &serde_json::Value| -> Option<String> {
-        if obj.get("draft").and_then(|d| d.as_bool()) == Some(true) {
-            return None;
-        }
-        obj.get("tag_name")?.as_str().map(str::to_string)
-    };
-    if let Some(arr) = v.as_array() {
-        arr.iter().find_map(pick)
-    } else {
-        pick(&v)
-    }
-}
-
-fn fetch_release_json(url: &str) -> Option<Vec<u8>> {
-    let mut cmd = Command::new("curl");
-    cmd.args([
-        "-fsSL",
-        "--max-time",
-        "10",
-        "-H",
-        "Accept: application/vnd.github+json",
-        "-A",
-        "Ondrane",
-        url,
-    ])
-    .stderr(Stdio::null());
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let out = cmd.output().ok()?;
-    out.status.success().then_some(out.stdout)
-}
-
-/// Latest published release tag, fetched with the system `curl` (present on
-/// Windows 10+ and Linux desktops). Falls back to the newest non-draft
-/// release if `/releases/latest` is unavailable (e.g. pre-releases). Blocking: call from a thread.
-pub fn latest_release() -> Option<String> {
-    if let Some(bytes) = fetch_release_json(RELEASES_API) {
-        if let Some(tag) = parse_tag_name(&bytes) {
-            return Some(tag);
-        }
-    }
-    fetch_release_json(RELEASES_LIST_API).and_then(|bytes| parse_tag_name(&bytes))
 }
 
 /// Open an external `https://` or `http://` URL in the user's default browser.
@@ -482,16 +434,6 @@ mod tests {
         assert!(!is_newer("2.0", "2.0.0"));
         assert!(is_newer("2.0.1", "2.0"));
         assert!(is_newer("v2.1", "2.0.3"));
-    }
-
-    #[test]
-    fn release_tag_parsing() {
-        let latest = br#"{"tag_name":"v0.2.0","draft":false}"#;
-        assert_eq!(parse_tag_name(latest).as_deref(), Some("v0.2.0"));
-
-        let list =
-            br#"[{"tag_name":"v0.3.0-rc1","draft":true},{"tag_name":"v0.2.1","draft":false}]"#;
-        assert_eq!(parse_tag_name(list).as_deref(), Some("v0.2.1"));
     }
 }
 

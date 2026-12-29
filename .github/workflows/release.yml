@@ -62,6 +62,12 @@ jobs:
           cp target/release/${{ matrix.binary }} "$dest/"
           cp LICENSE THIRD_PARTY_NOTICES.md README.md "$dest/"
           cp -R target/third-party-licenses "$dest/licenses"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp target/release/ondrane.exe "target/ondrane-$version-windows-x86_64.exe"
+          else
+            cp target/release/ondrane "target/ondrane-$version-linux-x86_64"
+            chmod 755 "target/ondrane-$version-linux-x86_64"
+          fi
       - name: Windows installer and portable archive
         if: runner.os == 'Windows'
         shell: pwsh
@@ -80,7 +86,7 @@ jobs:
         shell: bash
         run: |
           cd target
-          for asset in ondrane-*.tar.gz ondrane-*.zip Ondrane-Setup-*.exe; do
+          for asset in ondrane-*.tar.gz ondrane-*.zip ondrane-*-windows-x86_64.exe ondrane-*-linux-x86_64 Ondrane-Setup-*.exe; do
             [ -f "$asset" ] || continue
             if command -v sha256sum >/dev/null; then
               sha256sum "$asset" > "$asset.sha256"
@@ -94,6 +100,8 @@ jobs:
           path: |
             target/ondrane-*.tar.gz
             target/ondrane-*.zip
+            target/ondrane-*-windows-x86_64.exe
+            target/ondrane-*-linux-x86_64
             target/Ondrane-Setup-*.exe
             target/*.sha256
           if-no-files-found: error
@@ -143,19 +151,118 @@ jobs:
     needs: [package, flatpak]
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: package-*
           merge-multiple: true
           path: packages
+      - name: Install Minisign
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends minisign jq
       - name: Consolidate SHA256 checksums
         working-directory: packages
         run: |
           cat *.sha256 flatpak-SHA256SUMS > SHA256SUMS 2>/dev/null || true
+      - name: Sign release assets and generate latest.json
+        env:
+          MINISIGN_PRIVATE_KEY: ${{ secrets.MINISIGN_PRIVATE_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MINISIGN_PRIVATE_KEY" ] || [ -z "$MINISIGN_PASSWORD" ]; then
+            echo "::error::MINISIGN_PRIVATE_KEY or MINISIGN_PASSWORD secret is missing"
+            exit 1
+          fi
+          version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)"
+          key_file="$RUNNER_TEMP/ondrane-minisign.key"
+          trap 'rm -f "$key_file"' EXIT
+          (umask 077; printf '%s\n' "$MINISIGN_PRIVATE_KEY" > "$key_file")
+          chmod 600 "$key_file"
+
+          cd packages
+          sign_file() {
+            local f="$1"
+            [ -f "$f" ] || return 0
+            printf '%s\n' "$MINISIGN_PASSWORD" | minisign -Sm "$f" -s "$key_file" -x "$f.minisig" -t "ondrane v$version $f"
+            minisign -Vm "$f" -p "$GITHUB_WORKSPACE/minisign.pub" -x "$f.minisig"
+          }
+
+          for f in Ondrane-Setup-*.exe ondrane-*-windows-x86_64.exe ondrane-*-windows-x86_64.zip ondrane-*-linux-x86_64 ondrane-*-linux-x86_64.tar.gz ondrane-*.flatpak ondrane-*-flatpak-source.tar.gz SHA256SUMS; do
+            sign_file "$f"
+          done
+
+          base_url="https://github.com/Lib-LOCALE/ondrane/releases/download/$RELEASE_TAG"
+          win_setup="Ondrane-Setup-$version.exe"
+          win_exe="ondrane-$version-windows-x86_64.exe"
+          linux_bin="ondrane-$version-linux-x86_64"
+          for required in "$win_setup" "$win_exe" "$linux_bin"; do
+            if [ ! -f "$required" ] || [ ! -f "$required.minisig" ]; then
+              echo "::error::Missing required signed asset: $required"
+              exit 1
+            fi
+          done
+
+          sha_win_setup="$(sha256sum "$win_setup" | awk '{print $1}')"
+          sha_win_exe="$(sha256sum "$win_exe" | awk '{print $1}')"
+          sha_linux_bin="$(sha256sum "$linux_bin" | awk '{print $1}')"
+
+          jq -n \
+            --arg version "$version" \
+            --arg notes_url "https://github.com/Lib-LOCALE/ondrane/releases/tag/$RELEASE_TAG" \
+            --arg base "$base_url" \
+            --arg win_setup "$win_setup" --arg sha_win_setup "$sha_win_setup" \
+            --arg win_exe "$win_exe" --arg sha_win_exe "$sha_win_exe" \
+            --arg linux_bin "$linux_bin" --arg sha_linux_bin "$sha_linux_bin" \
+            '{
+              version: $version,
+              notes_url: $notes_url,
+              platforms: {
+                "windows-x86_64-installer": {
+                  url: ($base + "/" + $win_setup),
+                  sig_url: ($base + "/" + $win_setup + ".minisig"),
+                  sha256: $sha_win_setup,
+                  filename: $win_setup
+                },
+                "windows-x86_64-exe": {
+                  url: ($base + "/" + $win_exe),
+                  sig_url: ($base + "/" + $win_exe + ".minisig"),
+                  sha256: $sha_win_exe,
+                  filename: $win_exe
+                },
+                "linux-x86_64-bin": {
+                  url: ($base + "/" + $linux_bin),
+                  sig_url: ($base + "/" + $linux_bin + ".minisig"),
+                  sha256: $sha_linux_bin,
+                  filename: $linux_bin
+                }
+              }
+            }' > latest.json
+
+          sign_file latest.json
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ondrane-minisign.key"
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
+          draft: true
           prerelease: ${{ contains(inputs.release_tag || github.ref_name, '-') }}
           make_latest: ${{ !contains(inputs.release_tag || github.ref_name, '-') }}
           generate_release_notes: true
           files: packages/*
+      - name: Verify signed manifest in draft release and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          assets="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')"
+          for name in latest.json latest.json.minisig; do
+            echo "$assets" | grep -qx "$name" || { echo "::error::Missing $name in draft release"; exit 1; }
+          done
+          gh release edit "$RELEASE_TAG" --draft=false

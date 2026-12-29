@@ -872,3 +872,64 @@ export component AboutDialog inherits DialogFrame {
         }
     }
 }
+
+export component UpdateDialog inherits DialogFrame {
+    title: @tr("Update available");
+    width: 520px;
+    footer: false;
+    cancel => {
+        if (!AppState.update-busy) {
+            AppState.dialog = 0;
+        }
+    }
+    VerticalLayout {
+        padding: 24px;
+        spacing: 14px;
+        HorizontalLayout {
+            alignment: center;
+            Icon {
+                width: 48px;
+                height: 48px;
+                icon: Icons.ondrane;
+            }
+        }
+        Text {
+            text: "Ondrane " + AppState.update-version;
+            font-family: Theme.font;
+            font-size: 20px;
+            font-weight: 600;
+            color: Theme.fg-1;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: AppState.update-status;
+            font-family: Theme.font;
+            font-size: 14px;
+            color: Theme.fg-a2;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 10px;
+            padding-top: 6px;
+            Button {
+                text: @tr("Later");
+                clicked => {
+                    if (!AppState.update-busy) {
+                        AppState.dialog = 0;
+                    }
+                }
+            }
+            Button {
+                text: @tr("Update now");
+                primary: true;
+                clicked => {
+                    if (!AppState.update-busy) {
+                        AppState.act("install-update");
+                    }
+                }
+            }
+        }
+    }
+}

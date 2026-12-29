@@ -1821,3 +1821,48 @@ msgstr "Pochettes"
 
 msgid "Device discovery is off (Settings › Casting)"
 msgstr "La découverte d'appareils est désactivée (Réglages › Cast)"
+
+msgid "Allow connections from the local network"
+msgstr "Autoriser les connexions depuis le réseau local"
+
+msgid "Off: this computer only. On: phones on the same local network over HTTPS."
+msgstr "Désactivé : cet ordinateur uniquement. Activé : téléphones sur le même réseau local en HTTPS."
+
+msgid "Open {} (HTTPS) on a phone or computer of the same network."
+msgstr "Ouvre {} (HTTPS) sur un téléphone ou un ordinateur du même réseau."
+
+msgid "Certificate SHA-256"
+msgstr "Empreinte SHA-256 du certificat"
+
+msgid "Web remote: https://{}:{}/"
+msgstr "Télécommande web : https://{}:{}/"
+
+msgid "Update available"
+msgstr "Mise à jour disponible"
+
+msgid "Later"
+msgstr "Plus tard"
+
+msgid "Update now"
+msgstr "Mettre à jour"
+
+msgid "A signed update is ready to download and verify."
+msgstr "Une mise à jour signée est prête à être téléchargée et vérifiée."
+
+msgid "You already have the latest version (v{})"
+msgstr "Tu as déjà la dernière version (v{})"
+
+msgid "Downloading update…"
+msgstr "Téléchargement de la mise à jour…"
+
+msgid "Verifying signature…"
+msgstr "Vérification de la signature…"
+
+msgid "Installing update…"
+msgstr "Installation de la mise à jour…"
+
+msgid "Open the releases page to update this package"
+msgstr "Ouvre la page des versions pour mettre à jour ce paquet"
+
+msgid "Update failed: {}. Your current version is unchanged."
+msgstr "Échec de la mise à jour : {}. Ta version actuelle est inchangée."

@@ -345,41 +345,47 @@ impl Controller {
     // ------------------------------------------------------------ remote
 
     pub(super) fn apply_remote(&self) {
-        // Never open to the whole network: an empty password gets a random one.
-        let open = {
-            let s = &self.st.borrow().settings;
-            s.ob("remote.web") && s.os("remote.password").trim().is_empty()
-        };
-        if open {
-            self.st
-                .borrow_mut()
-                .settings
-                .set_extra("remote.password", crate::remote::random_password());
-            self.save_settings();
-        }
-        let (on, port, pw) = {
+        // Never open without a password: an empty password gets a random one
+        // stored in the OS credential vault.
+        let (on, allow_lan, port) = {
             let s = &self.st.borrow().settings;
             (
                 s.ob("remote.web"),
+                s.ob("remote.lan"),
                 s.oi("remote.port").clamp(1024, 65535) as u16,
-                s.os("remote.password"),
             )
         };
-        let running = self.services().remote.as_ref().map(|r| r.port);
+        let mut pw = crate::secrets::get("remote.password");
+        if on && pw.trim().is_empty() {
+            pw = crate::remote::random_password();
+            crate::secrets::set("remote.password", &pw);
+        }
+        let running = self
+            .services()
+            .remote
+            .as_ref()
+            .map(|r| (r.port, r.allow_lan));
         if !on {
             self.services().remote = None;
             return;
         }
-        if running == Some(port) {
+        if running == Some((port, allow_lan)) {
             return;
         }
         self.services().remote = None;
-        match RemoteServer::start(port, pw, |cmd| post(move |c| c.remote_command(&cmd))) {
+        match RemoteServer::start(allow_lan, port, pw, |cmd| {
+            post(move |c| c.remote_command(&cmd))
+        }) {
             Ok(r) => {
+                let host = if allow_lan {
+                    extras::local_ip()
+                } else {
+                    "127.0.0.1".to_string()
+                };
                 self.services().remote = Some(r);
                 self.toast(tr_fmt(
-                    "Web remote: http://{}:{}/",
-                    &[&extras::local_ip(), &port.to_string()],
+                    "Web remote: https://{}:{}/",
+                    &[&host, &port.to_string()],
                 ));
             }
             Err(e) => self.show_error(
@@ -407,15 +413,15 @@ impl Controller {
     // ---------------------------------------------------------- last.fm
 
     pub(super) fn apply_scrobbler(&self) {
-        let (on, url, user, pass) = {
+        let (on, url, user) = {
             let s = &self.st.borrow().settings;
             (
                 s.ob("lastfm.enable"),
                 s.os("lastfm.url"),
                 s.os("lastfm.user"),
-                s.os("lastfm.pass"),
             )
         };
+        let pass = crate::secrets::get("lastfm.pass");
         let url = if url.trim().is_empty() {
             "post.audioscrobbler.com".to_string()
         } else {
@@ -534,22 +540,92 @@ impl Controller {
         if manual {
             self.toast(tr("Checking for updates…"));
         }
-        background(system::latest_release, move |c, tag| {
-            let current = env!("CARGO_PKG_VERSION");
-            match tag {
-                Some(tag) if system::is_newer(&tag, current) => {
-                    c.toast(tr_fmt("Ondrane {} is available", &[&tag]));
-                    system::notify("Ondrane", &tr_fmt("Ondrane {} is available", &[&tag]), 8000);
+        background(
+            || crate::update::check_for_update(env!("CARGO_PKG_VERSION")),
+            move |c, result| {
+                let current = env!("CARGO_PKG_VERSION");
+                match result {
+                    Ok(Some(avail)) => {
+                        let ver = avail.manifest.version.clone();
+                        c.x.borrow_mut().pending_update = Some(avail);
+                        let w = c.ui();
+                        let a = w.global::<AppState>();
+                        a.set_update_version(ss(format!("v{ver}")));
+                        a.set_update_status(ss(tr(
+                            "A signed update is ready to download and verify.",
+                        )));
+                        a.set_update_busy(false);
+                        a.set_dialog(9);
+                        system::notify(
+                            "Ondrane",
+                            &tr_fmt("Ondrane {} is available", &[&ver]),
+                            8000,
+                        );
+                    }
+                    Ok(None) if manual => {
+                        c.toast(tr_fmt(
+                            "You already have the latest version (v{})",
+                            &[current],
+                        ));
+                    }
+                    Err(_) if manual => {
+                        c.toast(tr("Could not check for updates right now"));
+                    }
+                    _ => {}
                 }
-                Some(_) if manual => {
-                    c.toast(tr_fmt("Ondrane is up to date (v{})", &[current]));
+            },
+        );
+    }
+
+    /// Download, verify with Minisign, and install the pending update.
+    pub(super) fn install_update(&self) {
+        let Some(avail) = self.x.borrow().pending_update.clone() else {
+            return;
+        };
+        let w = self.ui();
+        let a = w.global::<AppState>();
+        if a.get_update_busy() {
+            return;
+        }
+        a.set_update_busy(true);
+        a.set_update_status(ss(tr("Downloading update…")));
+        background(
+            move || {
+                crate::update::download_and_apply(&avail, |stage| {
+                    let msg = match stage {
+                        crate::update::UpdateStage::Downloading => "Downloading update…",
+                        crate::update::UpdateStage::Verifying => "Verifying signature…",
+                        crate::update::UpdateStage::Installing => "Installing update…",
+                    };
+                    post(move |c| {
+                        c.ui().global::<AppState>().set_update_status(ss(tr(msg)));
+                    });
+                })
+            },
+            move |c, result| {
+                let w = c.ui();
+                let a = w.global::<AppState>();
+                match result {
+                    Ok(crate::update::ApplyOutcome::Restarting) => {
+                        c.shutdown();
+                        let _ = slint::quit_event_loop();
+                    }
+                    Ok(crate::update::ApplyOutcome::OpenReleasesPage(url)) => {
+                        a.set_update_busy(false);
+                        a.set_dialog(0);
+                        system::open_url(&url);
+                        c.toast(tr("Open the releases page to update this package"));
+                    }
+                    Err(e) => {
+                        a.set_update_busy(false);
+                        a.set_update_status(ss(tr_fmt(
+                            "Update failed: {}. Your current version is unchanged.",
+                            &[&e.to_string()],
+                        )));
+                    }
                 }
-                None if manual => {
-                    c.toast(tr("Could not check for updates right now"));
-                }
-                _ => {}
-            }
-        });
+            },
+        );
     }
 }
 

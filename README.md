@@ -43,7 +43,7 @@ Stock VLC delegates almost everything (UI, dialogs, discovery, skins, preference
 | **Music waveform** | Flat progress slider | **Pure-Rust acoustic RMS waveform** (direct RIFF/WAVE PCM/float parsing) + smooth deterministic fallback for streams |
 | **Playlists** | C module pipeline | **Pure-Rust parser** with BOM handling, `file://` decoding, and auto-detection for **M3U / M3U8 / PLS / XSPF** |
 | **Chromecast** | Avahi / libmicrodns plugins + stream output chain | **Pure-Rust mDNS discovery and Cast v2 client** (TLS, built-in HTTP server for local files; the Chromecast must support the file’s codecs) |
-| **Web remote & scrobbling** | Lua HTTP daemon + C module | **Built-in pure-Rust HTTP remote** (HTTP Basic Auth, responsive mobile UI) & **Last.fm / Libre.fm Audioscrobbler v1.2** |
+| **Web remote & scrobbling** | Lua HTTP daemon + C module | **Built-in pure-Rust HTTPS remote** (`127.0.0.1` by default, optional LAN access, self-signed TLS, HTTP Basic Auth, responsive mobile UI) & **Last.fm / Libre.fm Audioscrobbler v1.2** |
 | **Settings UX** | Overwhelming flat tree | **Clean 3-pillar settings** (App · Media · System), instant search, Basic/Advanced toggle & custom toolbar builder |
 
 ---
@@ -60,6 +60,8 @@ Download packages and checksums from [**Releases**](https://github.com/Lib-LOCAL
 | **Windows 10 / 11 (x64)** | `Ondrane-Setup-<ver>.exe` or `ondrane-<ver>-windows-x86_64.zip` | Per-user installer (no admin rights required) & portable ZIP. Needs only the [VC++ x64 Runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/). |
 | **Linux (Flatpak)** | `ondrane-<ver>-x86_64.flatpak` | Self-contained (`flatpak install` then `flatpak run io.github.lib_locale.ondrane`). See [Flatpak guide](packaging/flatpak/README.md). |
 | **Linux (Native archive)** | `ondrane-<ver>-linux-x86_64.tar.gz` | No VLC needed. Audio through PulseAudio/PipeWire or ALSA. Supports native Wayland & X11. |
+
+All release files and automatic in-app updates are signed with **Minisign (Ed25519)** and verified before installation. See [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md) for the public key, verification command (`minisign -Vm <file> -P RWRMSc/Y8XBQYqlVwcvfIBo6eeKXSDkl16qSgqbxlTH32whpF64Chip5`), and Windows SmartScreen status.
 
 ---
 

@@ -2468,6 +2468,7 @@ impl Controller {
             "about" => a.set_dialog(7),
             "open-repo" => crate::system::open_url(crate::system::REPO_URL),
             "check-updates-now" => self.check_updates_manual(),
+            "install-update" => self.install_update(),
             "cast-menu" => {
                 self.scan_lan_casts();
                 let size = w.window().size().to_logical(w.window().scale_factor());
