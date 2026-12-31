@@ -66,6 +66,7 @@ pub const OPTS: &[Opt] = &[
     o("mouse.wheel", I(0), App),
     o("mouse.hwheel", I(0), App),
     o("remote.web", B(false), App),
+    o("remote.lan", B(false), App),
     o("remote.port", I(8080), App),
     o("remote.password", S(""), App),
     // Playback

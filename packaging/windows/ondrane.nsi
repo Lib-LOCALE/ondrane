@@ -4,10 +4,12 @@
 Unicode true
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
+!insertmacro GetParameters
+!insertmacro GetOptions
 
 !define APP "Ondrane"
 !ifndef VERSION
-  !define VERSION "26.12.7"
+  !define VERSION "26.12.8"
 !endif
 !ifndef SRC
   !define SRC "Ondrane"
@@ -64,6 +66,14 @@ FunctionEnd
 !macroend
 !insertmacro CloseApp ""
 !insertmacro CloseApp "un."
+
+Function .onInstSuccess
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/RELAUNCH" $R1
+  IfErrors +2 0
+    Exec '"$INSTDIR\ondrane.exe"'
+FunctionEnd
 
 Section "Ondrane (required)" SecMain
   SectionIn RO

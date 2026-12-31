@@ -205,9 +205,22 @@ impl Controller {
             },
             remote_url: {
                 let s = &self.st.borrow().settings;
-                s.ob("remote.web")
-                    .then(|| format!("http://{}:{}/", extras::local_ip(), s.oi("remote.port")))
+                s.ob("remote.web").then(|| {
+                    let host = if s.ob("remote.lan") {
+                        extras::local_ip()
+                    } else {
+                        "127.0.0.1".to_string()
+                    };
+                    format!("https://{host}:{}/", s.oi("remote.port").clamp(1024, 65535))
+                })
             },
+            remote_fingerprint: self
+                .x
+                .borrow()
+                .services
+                .as_ref()
+                .and_then(|sv| sv.remote.as_ref())
+                .map(|r| r.fingerprint.clone()),
         }
     }
 
@@ -246,9 +259,9 @@ impl Controller {
                 self.ui().global::<AppState>().set_fs_controls(on);
             }
             "ui.tray" => self.apply_tray(),
-            "remote.web" | "remote.port" | "remote.password" => {
-                // a new password needs a new server
-                if key == "remote.password" {
+            "remote.web" | "remote.lan" | "remote.port" | "remote.password" => {
+                // a new password or LAN exposure setting needs a new server
+                if matches!(key, "remote.password" | "remote.lan") {
                     if let Some(sv) = self.x.borrow_mut().services.as_mut() {
                         sv.remote = None;
                     }

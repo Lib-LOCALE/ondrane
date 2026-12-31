@@ -15,12 +15,14 @@ pub mod options;
 pub mod pickers;
 pub mod remote;
 pub mod scrobbler;
+pub mod secrets;
 pub mod settings;
 pub mod subtitles;
 pub mod system;
 pub mod themes;
 pub mod thumbs;
 pub mod tokens;
+pub mod update;
 
 pub use customization::{Profile, Tool, ToolbarConfig};
 pub use engine::{

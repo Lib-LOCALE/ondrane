@@ -650,7 +650,11 @@ impl OndraneSettings {
                 }
             }
         }
-        Self::load_from_file(&path).unwrap_or_default()
+        let mut settings = Self::load_from_file(&path).unwrap_or_default();
+        if crate::secrets::migrate_from_settings(&mut settings) {
+            let _ = settings.save();
+        }
+        settings
     }
 
     /// Load settings from a given file path.
@@ -675,7 +679,11 @@ impl OndraneSettings {
         let parent = path.parent().unwrap_or_else(|| Path::new("."));
         fs::create_dir_all(parent)?;
 
-        let json = self.to_json().map_err(std::io::Error::other)?;
+        let mut clean = self.clone();
+        for key in crate::secrets::SECRET_KEYS {
+            clean.extra.remove(key);
+        }
+        let json = clean.to_json().map_err(std::io::Error::other)?;
         let mut temp = tempfile::NamedTempFile::new_in(parent)?;
         temp.write_all(json.as_bytes())?;
         temp.as_file().sync_all()?;
@@ -801,5 +809,24 @@ mod tests {
             .expect("Failed to atomically overwrite settings");
         let reloaded = OndraneSettings::load_from_file(&path).expect("Failed to reload settings");
         assert_eq!(reloaded.app.global.language, "de");
+    }
+
+    #[test]
+    fn test_settings_save_strips_secrets() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+
+        let mut s = OndraneSettings::default();
+        s.set_extra("lastfm.pass", "super-secret-lastfm");
+        s.set_extra("remote.password", "super-secret-remote");
+        s.set_extra("remote.port", 8123);
+        s.save_to_file(&path).unwrap();
+
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("super-secret-lastfm"));
+        assert!(!raw.contains("super-secret-remote"));
+        assert!(!raw.contains("lastfm.pass"));
+        assert!(!raw.contains("remote.password"));
+        assert!(raw.contains("8123"));
     }
 }

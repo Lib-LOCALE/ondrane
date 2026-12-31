@@ -45,11 +45,16 @@ pub(super) fn stream_agent() -> ureq::Agent {
     agent_with(None, Some(Duration::from_secs(20)))
 }
 
-fn agent_with(body: Option<Duration>, per_read: Option<Duration>) -> ureq::Agent {
+/// Ensure rustls has the pure-Rust RustCrypto provider installed (idempotent).
+pub(crate) fn ensure_tls_provider() {
     static TLS: Once = Once::new();
     TLS.call_once(|| {
         let _ = rustls::crypto::CryptoProvider::install_default(rustls_rustcrypto::provider());
     });
+}
+
+fn agent_with(body: Option<Duration>, per_read: Option<Duration>) -> ureq::Agent {
+    ensure_tls_provider();
     ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_response(Some(Duration::from_secs(20)))

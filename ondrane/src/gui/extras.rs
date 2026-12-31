@@ -23,6 +23,7 @@ pub struct Extras {
     pub cast_from: Option<(usize, i64)>,
     pub resized_once: bool,
     pub services: Option<super::window::Services>,
+    pub pending_update: Option<crate::update::AvailableUpdate>,
 }
 
 /// IP address of this computer on the local network.

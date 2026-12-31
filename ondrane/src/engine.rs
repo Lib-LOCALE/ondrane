@@ -22,6 +22,7 @@ mod media;
 #[cfg(windows)]
 mod mf;
 mod net;
+pub(crate) use net::ensure_tls_provider;
 pub use net::{is_http, request};
 mod picture;
 mod playback;

@@ -180,6 +180,7 @@ fn load_engine() -> Option<MediaEngine> {
 }
 
 fn main() {
+    ondrane::update::cleanup_old_binary();
     let args: Vec<String> = env::args().collect();
 
     let mut targets: Vec<String> = Vec::new();
